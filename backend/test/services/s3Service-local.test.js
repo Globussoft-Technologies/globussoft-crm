@@ -69,4 +69,10 @@ describe('s3Service local fallback containment', () => {
       s3.uploadFile(Buffer.from('pdf-bytes'), 'expense.pdf', 'application/pdf', 'generic-crm/tenant-1/expenses'),
     ).rejects.toThrow('OCI Object Storage is required for Generic CRM uploads');
   });
+
+  test('rejects cloud-required payment proofs when no object store is configured', async () => {
+    await expect(
+      s3.uploadFile(Buffer.from('pdf-bytes'), 'proof.pdf', 'application/pdf', 'travel-crm/tenant-1/expenses/2/payments/3', { requireCloud: true }),
+    ).rejects.toThrow('Cloud storage is required');
+  });
 });

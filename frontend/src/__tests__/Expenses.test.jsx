@@ -223,6 +223,9 @@ describe('<Expenses /> — page surface', () => {
     expect(screen.queryByText('Include GST in PDF')).toBeNull();
     expect(screen.queryByText('Bill Date')).toBeNull();
     expect(screen.getAllByText('Transaction Date').length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(dialog);
+    expect(screen.getByRole('heading', { name: /New Expense/i })).toBeInTheDocument();
   });
 
   it('opens the generated expense URL in a dialog with copy and close actions', async () => {
@@ -347,11 +350,188 @@ describe('<Expenses /> — page surface', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/expenses?limit=25'));
     const tableHeader = document.querySelector('.finance-page__section-header');
     expect(within(tableHeader).getByRole('heading', { name: 'All Expenses' })).toBeInTheDocument();
-    expect(within(tableHeader).getByRole('combobox')).toHaveValue('all');
+    expect(within(tableHeader).getByRole('combobox', { name: 'Filter by payment status' })).toHaveValue('all');
     fireEvent.click(pendingFilter);
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/expenses?limit=25&status=Pending'));
     expect(await screen.findByText('Figma seat')).toBeInTheDocument();
+  });
+
+  it('lets a Travel admin create an expense without an approval prompt', async () => {
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url === '/api/expenses' && options?.method === 'POST') return Promise.resolve({ id: 31, status: 'Approved' });
+      if (url.startsWith('/api/expenses?')) return Promise.resolve([]);
+      if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
+      if (url.startsWith('/api/travel/trips')) return Promise.resolve({ trips: [] });
+      return Promise.resolve({});
+    });
+    renderTravelExpenses();
+    await openCreateExpenseForm();
+    const dialog = screen.getByRole('dialog', { name: 'Create Expense' });
+    expect(within(dialog).getByRole('button', { name: 'Create Expense' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Submit for Approval' })).toBeNull();
+    fireEvent.change(within(dialog).getByPlaceholderText('Enter expense title'), { target: { value: 'Office rent' } });
+    fireEvent.change(dialog.querySelector('input[type="date"]'), { target: { value: '2026-12-18' } });
+    fireEvent.change(dialog.querySelector('input[required][type="number"]'), { target: { value: '100' } });
+    expect(within(dialog).getByRole('button', { name: 'Create Expense' })).toBeDisabled();
+    fireEvent.change(within(dialog).getAllByPlaceholderText('0.00')[0], { target: { value: '25' } });
+    expect(within(dialog).getByRole('button', { name: 'Create Expense' })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Expense' }));
+
+    await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Expense created as Approved'));
+  });
+
+  it('blocks an unpaid Travel expense before posting it', async () => {
+    renderTravelExpenses();
+    await openCreateExpenseForm();
+    const dialog = screen.getByRole('dialog', { name: 'Create Expense' });
+    fireEvent.change(within(dialog).getByPlaceholderText('Enter expense title'), { target: { value: 'Unpaid bill' } });
+    fireEvent.change(dialog.querySelector('input[type="date"]'), { target: { value: '2026-12-18' } });
+    fireEvent.change(dialog.querySelector('input[required][type="number"]'), { target: { value: '100' } });
+
+    expect(within(dialog).getByText('Enter a payment amount to create this expense.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Create Expense' })).toBeDisabled();
+    fireEvent.submit(dialog.querySelector('form'));
+
+    expect(notifyError).toHaveBeenCalledWith('Enter at least one payment amount for a Travel expense');
+    expect(fetchApiMock.mock.calls.some(([url, options]) => url === '/api/expenses' && options?.method === 'POST')).toBe(false);
+  });
+
+  it('keeps the Travel expense detail view free of the bill PDF block', async () => {
+    const row = {
+      id: 93, title: 'TMC bus bill', amount: 1200, status: 'Approved',
+      currency: 'INR', notes: '{}', pdfUrl: 'https://files.example.test/tmc-bus-bill.pdf',
+      pdfFileName: 'tmc-bus-bill.pdf',
+    };
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/expenses?')) return Promise.resolve([row]);
+      if (url === '/api/expenses/93') return Promise.resolve({ ...row, payments: [] });
+      if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
+      if (url.startsWith('/api/travel/trips')) return Promise.resolve({ trips: [] });
+      return Promise.resolve({});
+    });
+    renderTravelExpenses();
+    await screen.findByText('TMC bus bill');
+    fireEvent.click(screen.getAllByRole('button', { name: 'View details for TMC bus bill' })[1]);
+
+    const dialog = screen.getByRole('dialog', { name: 'Expense details for TMC bus bill' });
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/expenses/93', { silent: true }));
+    expect(within(dialog).queryByText('Bill PDF')).toBeNull();
+    expect(within(dialog).queryByText(row.pdfUrl)).toBeNull();
+    expect(within(dialog).queryByRole('link', { name: row.pdfFileName })).toBeNull();
+  });
+
+  it('uses a searchable TMC trip selector in the new trip expense form', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/expenses?limit=25') return Promise.resolve([]);
+      if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
+      if (url.startsWith('/api/travel/trips')) {
+        return Promise.resolve({
+          trips: [
+            { id: 101, tripCode: 'tmc-jaipur-2025', destination: 'Jaipur' },
+            { id: 102, tripCode: 'tmc-bali-2026', destination: 'Bali' },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+    renderTravelExpenses();
+    await screen.findByRole('button', { name: /New Expense/i });
+    fireEvent.click(screen.getByRole('button', { name: /New Expense/i }));
+    expect(screen.getByText('Upload bill')).toBeInTheDocument();
+
+    const modal = document.querySelector('.expense-create-modal');
+    fireEvent.change(modal.querySelector('select'), { target: { value: 'TRIP' } });
+    await waitFor(() => expect(document.querySelectorAll('.expense-create-modal select')).toHaveLength(2));
+    fireEvent.change(document.querySelectorAll('.expense-create-modal select')[1], { target: { value: 'tmc' } });
+
+    const tripSearch = await screen.findByRole('combobox', { name: 'TMC Trip' });
+    expect(tripSearch).toHaveAttribute('placeholder', 'Search TMC trips...');
+    fireEvent.focus(tripSearch);
+    fireEvent.change(tripSearch, { target: { value: 'bali' } });
+    expect(await screen.findByRole('option', { name: /tmc-bali-2026/i })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /tmc-jaipur-2025/i })).toBeNull();
+  });
+
+  it('shows Travel payment balances, filters by payment status and records a partial payment', async () => {
+    const row = { id: 91, title: 'Travel expense', amount: 100, paidAmount: 20, balanceDue: 80, paymentStatus: 'Partially Paid', status: 'Approved', notes: '{}', currency: 'INR' };
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/expenses?')) return Promise.resolve([row]);
+      if (url === '/api/expenses/91/payments' && opts?.method === 'POST') return Promise.resolve({ payment: { id: 10 } });
+      if (url === '/api/expenses/91') return Promise.resolve({ ...row, payments: [] });
+      if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
+      if (url.startsWith('/api/travel/trips')) return Promise.resolve({ trips: [] });
+      return Promise.resolve({});
+    });
+    renderTravelExpenses();
+    await screen.findByText('Travel expense');
+    expect(within(document.querySelector('.expenses-table')).getByText('Partially Paid')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter by payment status' }), { target: { value: 'Partially Paid' } });
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/expenses?limit=25&paymentStatus=Partially+Paid'));
+    fireEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+    const dialog = screen.getByRole('dialog', { name: 'Record Payment' });
+    fireEvent.change(within(dialog).getByRole('spinbutton', { name: 'Payment amount' }), { target: { value: '30' } });
+    const proofInput = within(dialog).getByLabelText('Payment proofs');
+    expect(proofInput).toHaveAttribute('multiple');
+    fireEvent.change(proofInput, { target: { files: [new File(['first'], 'first.pdf', { type: 'application/pdf' }), new File(['second'], 'second.pdf', { type: 'application/pdf' })] } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record Payment' }));
+    await waitFor(() => expect(fetchApiMock.mock.calls.some(([url, opts]) => url === '/api/expenses/91/payments' && JSON.parse(opts.body).amount === 30)).toBe(true));
+    await waitFor(() => expect(fetchApiMock.mock.calls.find(([url]) => url === '/api/expenses/91/payments/10/proofs')?.[1].body.getAll('documents')).toHaveLength(2));
+  });
+
+  it('shows all active payments in Travel details without a cancellation control', async () => {
+    const row = { id: 92, title: 'Office rent', amount: 10000, paidAmount: 8000, balanceDue: 2000, paymentStatus: 'Partially Paid', status: 'Pending', notes: JSON.stringify({ payment: { cash: 5000 } }), currency: 'INR' };
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/expenses?')) return Promise.resolve([row]);
+      if (url === '/api/expenses/92') return Promise.resolve({ ...row, payments: [
+        { id: 1, amount: 5000, method: 'cash', paidAt: '2026-12-18', status: 'ACTIVE' },
+        { id: 2, amount: 3000, method: 'cash', paidAt: '2026-12-18', status: 'ACTIVE', proofs: [{ url: 'https://files.example.test/proof-a.pdf', name: 'proof-a.pdf' }, { url: 'https://files.example.test/proof-b.pdf', name: 'proof-b.pdf' }] },
+      ] });
+      if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
+      if (url.startsWith('/api/travel/trips')) return Promise.resolve({ trips: [] });
+      return Promise.resolve({});
+    });
+    renderTravelExpenses();
+    await screen.findByText('Office rent');
+    fireEvent.click(screen.getAllByRole('button', { name: 'View details for Office rent' })[1]);
+    const dialog = screen.getByRole('dialog', { name: 'Expense details for Office rent' });
+    await waitFor(() => expect(within(dialog).getByText('Cash (₹8000.00)')).toBeInTheDocument());
+    expect(dialog.querySelectorAll('.expense-payment-history__entry')).toHaveLength(2);
+    expect(within(dialog).getByRole('link', { name: 'View payment proof 1' })).toHaveAttribute('title', 'proof-a.pdf');
+    expect(within(dialog).getByRole('link', { name: 'View payment proof 2' })).toHaveAttribute('title', 'proof-b.pdf');
+    expect(within(dialog).queryByLabelText('Replace proofs for payment 1')).toBeNull();
+    const replaceProofs = within(dialog).getByLabelText('Replace proofs for payment 2');
+    expect(replaceProofs).toHaveAttribute('multiple');
+    fireEvent.change(replaceProofs, { target: { files: [new File(['third'], 'proof-c.pdf', { type: 'application/pdf' })] } });
+    await waitFor(() => expect(fetchApiMock.mock.calls.find(([url]) => url === '/api/expenses/92/payments/2/proofs/replace')?.[1].body.getAll('documents')).toHaveLength(1));
+    expect(within(dialog).queryByRole('button', { name: 'Cancel payment' })).toBeNull();
+  });
+
+  it('shows live unpaid, partial and full summaries and blocks an excess initial payment', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/expenses?')) return Promise.resolve([]);
+      if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
+      if (url.startsWith('/api/travel/trips')) return Promise.resolve({ trips: [] });
+      if (url === '/api/expenses' && opts?.method === 'POST') return Promise.resolve({ id: 31 });
+      return Promise.resolve({});
+    });
+    renderTravelExpenses();
+    await openCreateExpenseForm();
+    const dialog = screen.getByRole('dialog', { name: 'Create Expense' });
+    const inputs = within(dialog).getAllByPlaceholderText('0.00');
+    const amount = dialog.querySelector('input[required][type="number"]');
+    fireEvent.change(within(dialog).getByPlaceholderText('Enter expense title'), { target: { value: 'Office payment test' } });
+    fireEvent.change(dialog.querySelector('input[type="date"]'), { target: { value: '2026-12-18' } });
+    fireEvent.change(amount, { target: { value: '100' } });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Unpaid');
+    fireEvent.change(inputs[0], { target: { value: '40' } });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Partially Paid');
+    fireEvent.change(inputs[1], { target: { value: '60' } });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Paid');
+    fireEvent.change(inputs[1], { target: { value: '70' } });
+    fireEvent.submit(dialog.querySelector('form'));
+    expect(notifyError).toHaveBeenCalledWith('Payments cannot exceed the expense amount');
+    expect(fetchApiMock.mock.calls.some(([url, opts]) => url === '/api/expenses' && opts?.method === 'POST')).toBe(false);
   });
 
   it('empty list renders the "No expenses recorded yet." placeholder + zero total card', async () => {

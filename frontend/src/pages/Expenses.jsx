@@ -147,6 +147,17 @@ function paymentModeLabel(notes, formatAmount = formatMoney) {
   }
 }
 
+function paymentHistoryModeLabel(payments, formatAmount) {
+  const totals = new Map();
+  for (const payment of payments || []) {
+    if (payment.status === 'CANCELLED') continue;
+    const amount = Number(payment.amount);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    totals.set(payment.method, (totals.get(payment.method) || 0) + Math.round(amount * 100));
+  }
+  return [...totals].map(([method, amount]) => `${method === 'upi' ? 'UPI' : method[0].toUpperCase() + method.slice(1)} (${formatAmount(amount / 100)})`).join(' + ') || '—';
+}
+
 function paymentModeOnlyLabel(notes) {
   if (!notes) return '\u2014';
 
@@ -183,6 +194,16 @@ function StatusBadge({ status }) {
       border: `1px solid ${cfg.border}`,
     }}>
       {status}
+    </span>
+  );
+}
+
+function PaymentStatusBadge({ status }) {
+  const label = ['Unpaid', 'Partially Paid', 'Paid'].includes(status) ? status : 'Unpaid';
+  const cfg = label === 'Paid' ? STATUS_CONFIG.Approved : label === 'Partially Paid' ? STATUS_CONFIG.Pending : STATUS_CONFIG.Rejected;
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', boxSizing: 'border-box', padding: '0.2rem 0.6rem', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, whiteSpace: 'nowrap', backgroundColor: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}>
+      {label}
     </span>
   );
 }
@@ -247,6 +268,7 @@ export default function Expenses() {
     ? permissionsReady && hasPermission('expenses', 'update')
     : user?.role === 'ADMIN';
   const isTravel = tenantVertical === 'travel';
+  const canRecordPayment = isTravel && ['ADMIN', 'MANAGER'].includes(user?.role);
   const isGeneric = !isTravel && tenantVertical !== 'wellness';
   const { columnWidths: genericExpenseColumnWidths, resizeColumn: resizeGenericExpenseColumn, tableMinWidth: genericExpenseTableMinWidth } = useResizableColumnWidths(
     GENERIC_EXPENSE_COLUMNS,
@@ -288,6 +310,10 @@ export default function Expenses() {
   const [publicExpenseLink, setPublicExpenseLink] = useState(null);
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState(null);
+  const [paymentExpense, setPaymentExpense] = useState(null);
+  const [paymentForm, setPaymentForm] = useState({ amount: '', method: 'cash', paidAt: new Date().toISOString().slice(0, 10), transactionRef: '', proofs: [], idempotencyKey: crypto.randomUUID() });
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState(EMPTY_DATE_FILTER);
   const [statusFilter, setStatusFilter] = useState('all');
   const [rangeStart, rangeEnd] = resolveDateRange(dateFilter);
@@ -308,6 +334,15 @@ export default function Expenses() {
   const [billingConfig, setBillingConfig] = useState(EMPTY_GENERIC_BILLING_CONFIG);
   const currencyFilterRef = useRef(null);
   const currencyFilterMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!isCreateFormOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isCreateFormOpen]);
 
   useEffect(() => {
     if (!currencyFilterOpen) return undefined;
@@ -421,6 +456,7 @@ export default function Expenses() {
       if (isTravel && statusFilter !== 'all') {
         qs.set('status', statusFilter);
       }
+      if (isTravel && paymentStatusFilter !== 'all') qs.set('paymentStatus', paymentStatusFilter);
       const queryString = qs.toString();
       const rows = await fetchApi(`/api/expenses${queryString ? `?${queryString}` : ''}`);
       if (requestSeqRef.current !== requestId) return;
@@ -443,7 +479,7 @@ export default function Expenses() {
         setLoadingMore(false);
       }
     }
-  }, [isTravel, statusFilter]);
+  }, [isTravel, statusFilter, paymentStatusFilter]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -586,12 +622,11 @@ export default function Expenses() {
     if (isGeneric && form.expenseDate > todayDateInput(tenant?.timezone)) return notify.error('Transaction date cannot be in the future');
     if (isGeneric && !form.expenseTypeId) return notify.error('Expense type is required');
 
-    // Validate that payment-method total roughly matches Amount when any
-    // breakdown is entered. Mismatch within ±0.01 is treated as fine.
     const paymentTotal = PAYMENT_METHODS.reduce((s, k) => s + (parseFloat(form.payment[k]) || 0), 0);
-    if (paymentTotal > 0 && Math.abs(paymentTotal - parseFloat(form.amount)) > 0.01) {
-      return notify.error(`Payment-method total (${paymentTotal.toFixed(2)}) doesn't match Amount (${parseFloat(form.amount).toFixed(2)}).`);
-    }
+    if (isTravel && PAYMENT_METHODS.some(k => form.payment[k] !== '' && (!Number.isFinite(Number(form.payment[k])) || Number(form.payment[k]) < 0))) return notify.error('Payment amounts cannot be negative');
+    if (isTravel && paymentTotal <= 0) return notify.error('Enter at least one payment amount for a Travel expense');
+    if (isTravel && paymentTotal > parseFloat(form.amount) + 0.001) return notify.error('Payments cannot exceed the expense amount');
+    if (!isTravel && paymentTotal > 0 && Math.abs(paymentTotal - parseFloat(form.amount)) > 0.01) return notify.error(`Payment-method total (${paymentTotal.toFixed(2)}) doesn't match Amount (${parseFloat(form.amount).toFixed(2)}).`);
 
     let expenseCreated = false;
     try {
@@ -616,18 +651,21 @@ export default function Expenses() {
         }),
       });
       expenseCreated = true;
-      if (isGeneric && billingConfig.expenses.uploadPdf && form.pdfFile && createdExpense?.id) {
+      const shouldUploadBill = (isGeneric && billingConfig.expenses.uploadPdf) || isTravel;
+      if (shouldUploadBill && form.pdfFile && createdExpense?.id) {
         const uploadBody = new FormData();
         uploadBody.append('document', form.pdfFile);
         await fetchApi(`/api/expenses/${createdExpense.id}/pdf`, { method: 'POST', silent: true, body: uploadBody });
       }
       setForm(EMPTY_FORM);
       setIsCreateFormOpen(false);
-      notify.success(`Expense created as ${status}`);
+      notify.success(`Expense created as ${isTravel ? (createdExpense?.status || (user?.role === 'ADMIN' ? 'Approved' : 'Pending')) : status}`);
       refreshExpenses();
     } catch (err) {
       notify.error(expenseCreated
-        ? 'Expense created, but the PDF upload failed. You can upload the PDF from the expense row.'
+        ? (isTravel
+          ? 'Expense created, but the bill upload failed. You can upload the bill from the expense row.'
+          : 'Expense created, but the PDF upload failed. You can upload the PDF from the expense row.')
         : `Failed to create expense${err?.message ? `: ${err.message}` : ''}`);
     }
   };
@@ -700,7 +738,50 @@ export default function Expenses() {
     }
   };
 
-  const openExpenseDetails = (expense) => setSelectedExpense(expense);
+  const openExpenseDetails = async (expense) => {
+    setSelectedExpense(expense);
+    if (isTravel) {
+      try { setSelectedExpense(await fetchApi(`/api/expenses/${expense.id}`, { silent: true })); }
+      catch (error) { notify.error(error.message || 'Failed to load payment history'); }
+    }
+  };
+  const uploadPaymentProofs = async (expenseId, paymentId, files, replace = false) => {
+    if (!files.length || files.length > 5 || files.some(file => file.type !== 'application/pdf' || !/\.pdf$/i.test(file.name))) {
+      notify.error('Choose 1 to 5 PDF files');
+      return false;
+    }
+    const body = new FormData();
+    files.forEach(file => body.append('documents', file));
+    await fetchApi(`/api/expenses/${expenseId}/payments/${paymentId}/proofs${replace ? '/replace' : ''}`, { method: 'POST', body });
+    return true;
+  };
+  const replacePaymentProofs = async (expense, payment, files) => {
+    try {
+      if (!await uploadPaymentProofs(expense.id, payment.id, files, true)) return;
+      await openExpenseDetails(expense);
+      notify.success('Payment proofs replaced');
+    } catch (error) { notify.error(error.message || 'Failed to replace payment proofs'); }
+  };
+  const recordPayment = async (event) => {
+    event.preventDefault();
+    if (!paymentExpense || paymentSaving) return;
+    const amount = Number(paymentForm.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(paymentExpense.balanceDue) + 0.001) return notify.error('Enter an amount within the outstanding balance');
+    if (paymentForm.proofs.length > 5 || paymentForm.proofs.some(file => file.type !== 'application/pdf' || !/\.pdf$/i.test(file.name))) return notify.error('Choose up to 5 PDF files');
+    setPaymentSaving(true);
+    try {
+      const result = await fetchApi(`/api/expenses/${paymentExpense.id}/payments`, { method: 'POST', body: JSON.stringify({ amount, method: paymentForm.method, paidAt: paymentForm.paidAt, transactionRef: paymentForm.transactionRef, idempotencyKey: paymentForm.idempotencyKey }) });
+      setPaymentExpense(null);
+      if (selectedExpense?.id === paymentExpense.id) openExpenseDetails(paymentExpense);
+      refreshExpenses();
+      if (paymentForm.proofs.length) {
+        try { await uploadPaymentProofs(paymentExpense.id, result.payment.id, paymentForm.proofs); if (selectedExpense?.id === paymentExpense.id) await openExpenseDetails(paymentExpense); }
+        catch (error) { notify.error(`Payment recorded, but proof upload failed: ${error.message}`); return; }
+      }
+      notify.success('Payment recorded');
+    } catch (error) { notify.error(error.message || 'Failed to record payment'); }
+    finally { setPaymentSaving(false); }
+  };
   const selectedExpenseMeta = selectedExpense ? expenseMetadata(selectedExpense.notes) : {};
   const selectedQuote = selectedExpenseMeta.quoteId
     ? quotes.find((quote) => Number(quote.id) === Number(selectedExpenseMeta.quoteId))
@@ -925,15 +1006,12 @@ export default function Expenses() {
         {!isGeneric && newExpenseButton}
       </div>
 
-      {isCreateFormOpen && (
+      {isCreateFormOpen && createPortal((
         <div
           className={isGeneric ? 'expense-create-backdrop--generic' : undefined}
           role="dialog"
           aria-modal="true"
           aria-label="Create Expense"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsCreateFormOpen(false);
-          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -942,25 +1020,28 @@ export default function Expenses() {
             backdropFilter: isGeneric ? 'none' : 'blur(4px)',
             WebkitBackdropFilter: isGeneric ? 'none' : 'blur(4px)',
             display: 'flex',
-            alignItems: 'flex-start',
+            alignItems: 'center',
             justifyContent: 'center',
-            padding: '2rem 1rem',
-            overflowY: 'auto',
+            padding: '1rem',
+            boxSizing: 'border-box',
+            overflow: 'hidden',
           }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`expense-create-modal${isGeneric ? ' expense-create-modal--generic' : ''}`}
+            className={`expense-create-modal${isGeneric ? ' expense-create-modal--generic' : ''}${isTravel ? ' expense-create-modal--travel' : ''}`}
             style={{
-              padding: '1.5rem',
-              width: '720px',
+              padding: 0,
+              width: 'min(720px, calc(100vw - 2rem))',
               maxWidth: '100%',
-              height: 'max-content',
+              height: 'auto',
               minHeight: 0,
-              maxHeight: 'none',
-              overflowY: 'visible',
-              margin: 'auto 0',
+              maxHeight: 'calc(100dvh - 2rem)',
+              overflow: 'hidden',
+              margin: 0,
               boxSizing: 'border-box',
+              display: 'flex',
+              flexDirection: 'column',
               background: 'var(--modal-bg, var(--bg-color))',
               backgroundColor: 'var(--modal-bg, var(--bg-color))',
               borderRadius: '16px',
@@ -968,7 +1049,7 @@ export default function Expenses() {
               boxShadow: '0 25px 50px -12px rgba(0,0,0,0.28)',
             }}
           >
-            <h3 className={isGeneric ? 'expense-create-modal__header' : undefined} style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <h3 className="expense-create-modal__header" style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <Plus size={20} color="var(--accent-color)" /> New Expense
               </span>
@@ -985,8 +1066,8 @@ export default function Expenses() {
                 <XCircle size={18} />
               </button>
             </h3>
-            <form className={isGeneric ? 'expense-create-modal__form' : undefined} onSubmit={(e) => createExpense(e, 'Pending')} style={{ display: 'flex', flexDirection: 'column', gap: isGeneric ? 0 : '1.25rem' }}>
-              <div className={isGeneric ? 'expense-create-modal__body' : undefined}>
+            <form className="expense-create-modal__form" onSubmit={(e) => createExpense(e, 'Pending')} style={{ display: 'flex', flexDirection: 'column', gap: 0, flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
+              <div className="expense-create-modal__body">
               {isTravel && <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
                   Expense For <span style={{ color: '#ef4444' }}>*</span>
@@ -1015,12 +1096,21 @@ export default function Expenses() {
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
                   TMC Trip <span style={{ color: '#ef4444' }}>*</span>
                 </label>
-                <select required className="input-field" value={form.tmcTripId}
-                  onChange={e => setForm({ ...form, tmcTripId: e.target.value })}
-                  style={{ background: 'var(--input-bg)' }}>
-                  <option value="">Select TMC trip</option>
-                  {tmcTrips.map(trip => <option key={trip.id} value={trip.id}>{trip.tripCode} — {trip.destination}</option>)}
-                </select>
+                <SearchableSelect
+                  required
+                  value={form.tmcTripId}
+                  onChange={tmcTripId => setForm({ ...form, tmcTripId })}
+                  options={tmcTrips.map(trip => ({
+                    value: String(trip.id),
+                    label: `${trip.tripCode} — ${trip.destination}`,
+                    keywords: `${trip.tripCode || ''} ${trip.destination || ''}`,
+                  }))}
+                  placeholder="Search TMC trips..."
+                  emptyLabel="No TMC trips found"
+                  ariaLabel="TMC Trip"
+                  allowClear={false}
+                  boundarySelector=".expense-create-modal"
+                />
               </div>}
 
               {form.subBrand && form.subBrand !== 'tmc' && <div>
@@ -1101,6 +1191,21 @@ export default function Expenses() {
                   value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} />
               </div>
 
+              {isTravel && <div className="expense-bill-upload">
+                <span className="expense-bill-upload__label">Upload bill</span>
+                <label className="expense-bill-upload__control" htmlFor="expense-bill-file">
+                  <span className="expense-bill-upload__button">Choose PDF</span>
+                  <span className="expense-bill-upload__filename">{form.pdfFile?.name || 'No file selected'}</span>
+                </label>
+                <input
+                  id="expense-bill-file"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="expense-bill-upload__input"
+                  aria-label="Upload bill"
+                  onChange={e => setForm({ ...form, pdfFile: e.target.files?.[0] || null })}
+                />
+              </div>}
               {isGeneric && billingConfig.expenses.uploadPdf && <label style={{ display: 'grid', gap: '0.35rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Upload PDF
                 <input type="file" accept="application/pdf,.pdf" className="input-field" aria-label="Upload PDF" onChange={e => setForm({ ...form, pdfFile: e.target.files?.[0] || null })} />
               </label>}
@@ -1116,12 +1221,10 @@ export default function Expenses() {
 
               <div className="expense-payment-methods">
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Payment Method <span style={{ color: '#ef4444' }}>*</span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: '0.5rem' }}>
-                    (split across one or more — total must equal Amount)
-                  </span>
+                  Payment Method {isGeneric && <span style={{ color: '#ef4444' }}>*</span>}
+                  {!isTravel && <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: '0.5rem' }}>(split across one or more — total must equal Amount)</span>}
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div className="expense-payment-method-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                   {PAYMENT_METHODS.map(method => (
                     <div key={method}>
                       <label style={{ display: 'block', fontSize: '0.75rem', marginBottom: '0.3rem', color: 'var(--text-secondary)', textTransform: 'capitalize' }}>
@@ -1133,6 +1236,10 @@ export default function Expenses() {
                     </div>
                   ))}
                 </div>
+                {isTravel && <div role="status" style={{ marginTop: '0.65rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  Paid: {formatMoney(PAYMENT_METHODS.reduce((sum, method) => sum + (Number(form.payment[method]) || 0), 0))} · Balance: {formatMoney(Math.max(0, (Number(form.amount) || 0) - PAYMENT_METHODS.reduce((sum, method) => sum + (Number(form.payment[method]) || 0), 0)))} · {PAYMENT_METHODS.reduce((sum, method) => sum + (Number(form.payment[method]) || 0), 0) === 0 ? 'Unpaid' : PAYMENT_METHODS.reduce((sum, method) => sum + (Number(form.payment[method]) || 0), 0) >= Number(form.amount) ? 'Paid' : 'Partially Paid'}
+                </div>}
+                {isTravel && PAYMENT_METHODS.every(method => !(Number(form.payment[method]) > 0)) && <small>Enter a payment amount to create this expense.</small>}
               </div>
 
                 </>
@@ -1141,7 +1248,7 @@ export default function Expenses() {
               </div>
 
               {form.expenseType && (
-              <div className={isGeneric ? 'expense-create-modal__footer' : undefined} style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div className="expense-create-modal__footer" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setIsCreateFormOpen(false)}
@@ -1153,16 +1260,41 @@ export default function Expenses() {
                 <button
                   type="submit"
                   className="btn-primary"
+                  disabled={isTravel && PAYMENT_METHODS.every(method => !(Number(form.payment[method]) > 0))}
                   style={{ flex: '2 1 240px', padding: '1rem', width: '100%' }}
                 >
-                  {isGeneric && user?.role === 'ADMIN' ? 'Create Expense' : 'Submit for Approval'}
+                  {(isGeneric || isTravel) && user?.role === 'ADMIN' ? 'Create Expense' : 'Submit for Approval'}
                 </button>
               </div>
               )}
             </form>
           </div>
         </div>
-      )}
+      ), document.body)}
+
+      {isTravel && paymentExpense && createPortal(
+        <div role="dialog" aria-modal="true" aria-label="Record Payment" className="expense-record-payment-backdrop">
+          <form onSubmit={recordPayment} className="expense-record-payment-modal">
+            <div className="expense-record-payment-header">
+              <div><h3>Record Payment</h3><span>Balance due: <strong>{formatExpenseAmount(paymentExpense.balanceDue, paymentExpense.currency)}</strong></span></div>
+              <button type="button" className="expense-record-payment-close" aria-label="Close Record Payment" onClick={() => setPaymentExpense(null)}><XCircle size={18} /></button>
+            </div>
+            <div className="expense-record-payment-body">
+              <div className="expense-record-payment-grid">
+                <label>Amount <span aria-hidden="true">*</span><input aria-label="Payment amount" className="input-field" type="number" step="0.01" min="0.01" max={paymentExpense.balanceDue} required value={paymentForm.amount} onChange={e => setPaymentForm({ ...paymentForm, amount: e.target.value })} /></label>
+                <label>Method <span aria-hidden="true">*</span><select aria-label="Payment method" className="input-field" value={paymentForm.method} onChange={e => setPaymentForm({ ...paymentForm, method: e.target.value })}>{PAYMENT_METHODS.map(method => <option key={method} value={method}>{method === 'upi' ? 'UPI' : method[0].toUpperCase() + method.slice(1)}</option>)}</select></label>
+                <label>Payment date <span aria-hidden="true">*</span><input aria-label="Payment date" className="input-field" type="date" required value={paymentForm.paidAt} onChange={e => setPaymentForm({ ...paymentForm, paidAt: e.target.value })} /></label>
+                <label>Transaction reference<input aria-label="Transaction reference" className="input-field" value={paymentForm.transactionRef} onChange={e => setPaymentForm({ ...paymentForm, transactionRef: e.target.value })} /></label>
+              </div>
+              <div className="expense-record-payment-proof">
+                <span>Payment proofs <small>(optional, up to 5 PDFs)</small></span>
+                <label htmlFor="expense-payment-proof-file" className="expense-record-payment-proof-control"><span>Choose PDFs</span><span>{paymentForm.proofs.length ? paymentForm.proofs.length === 1 ? paymentForm.proofs[0].name : `${paymentForm.proofs.length} PDFs selected` : 'No files selected'}</span></label>
+                <input id="expense-payment-proof-file" aria-label="Payment proofs" type="file" accept="application/pdf,.pdf" multiple onChange={e => setPaymentForm({ ...paymentForm, proofs: Array.from(e.target.files || []) })} />
+              </div>
+            </div>
+            <div className="expense-record-payment-footer"><button type="button" className="expense-record-payment-cancel" onClick={() => setPaymentExpense(null)}>Cancel</button><button type="submit" className="expense-record-payment-submit" disabled={paymentSaving}>{paymentSaving ? 'Saving...' : 'Record Payment'}</button></div>
+          </form>
+        </div>, document.body)}
 
       {selectedExpense && (
         <div
@@ -1217,7 +1349,8 @@ export default function Expenses() {
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 0.7fr) minmax(0, 1.3fr)', gap: '0.75rem 1rem', fontSize: '0.9rem' }}>
               <strong>Title</strong><span>{selectedExpense.title || '—'}</span>
               <strong>Amount</strong><span style={{ color: '#10b981', fontWeight: 600 }}>{formatExpenseAmount(selectedExpense.amount, selectedExpense.currency)}</span>
-              <strong>Payment Mode</strong><span style={{ overflowWrap: 'anywhere' }}>{paymentModeLabel(selectedExpense.notes, isGeneric ? (amount) => formatExpenseAmount(amount, selectedExpense.currency) : formatMoney)}</span>
+              {isTravel && <><strong>Paid Amount</strong><span>{formatExpenseAmount(selectedExpense.paidAmount || 0, selectedExpense.currency)}</span><strong>Balance Due</strong><span>{formatExpenseAmount(selectedExpense.balanceDue ?? selectedExpense.amount, selectedExpense.currency)}</span><strong>Payment Status</strong><span><PaymentStatusBadge status={selectedExpense.paymentStatus} /></span></>}
+              <strong>Payment Mode</strong><span style={{ overflowWrap: 'anywhere' }}>{isTravel && selectedExpense.payments ? paymentHistoryModeLabel(selectedExpense.payments, amount => formatExpenseAmount(amount, selectedExpense.currency)) : paymentModeLabel(selectedExpense.notes, isGeneric ? (amount) => formatExpenseAmount(amount, selectedExpense.currency) : formatMoney)}</span>
               <strong>Category</strong><span><CategoryBadge category={selectedExpense.category} /></span>
               <strong>Status</strong><span><StatusBadge status={selectedExpense.status} /></span>
               <strong>{isGeneric ? 'Created By' : 'User'}</strong><span>{selectedExpense.user?.name || selectedExpense.user?.email || selectedExpense.submitterName || '—'}</span>
@@ -1242,6 +1375,20 @@ export default function Expenses() {
               )}
               <strong>Description</strong><span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedExpense.description || '—'}</span>
               <strong>Created</strong><span>{isGeneric ? formatGenericCreatedAt(selectedExpense.createdAt, tenant?.timezone) : (selectedExpense.createdAt ? formatDate(selectedExpense.createdAt) : '—')}</span>
+              {isTravel && <><strong>Payment History</strong><div className="expense-payment-history">
+                {selectedExpense.payments?.length ? selectedExpense.payments.map(payment => {
+                  const proofs = payment.proofs?.length ? payment.proofs : payment.proofUrl ? [{ url: payment.proofUrl, name: 'Payment proof' }] : [];
+                  return <div key={payment.id} className={`expense-payment-history__entry${payment.status === 'CANCELLED' ? ' expense-payment-history__entry--cancelled' : ''}`}>
+                    <div className="expense-payment-history__main"><strong>{formatExpenseAmount(payment.amount, selectedExpense.currency)}</strong><span>{payment.method === 'upi' ? 'UPI' : payment.method[0].toUpperCase() + payment.method.slice(1)} · {formatDate(payment.paidAt)}</span>{payment.status === 'CANCELLED' && <span className="expense-payment-history__cancelled">Cancelled</span>}</div>
+                    {payment.transactionRef && <div className="expense-payment-history__meta">Ref: {payment.transactionRef}</div>}
+                    {proofs.length > 0 && <div className="expense-payment-history__proofs">
+                      {proofs.map((proof, index) => <a key={`${proof.url}-${index}`} href={proof.url} target="_blank" rel="noreferrer" title={proof.name || 'Payment proof'}>{`View payment proof${proofs.length > 1 ? ` ${index + 1}` : ''}`}</a>)}
+                      {canRecordPayment && payment.status === 'ACTIVE' && !payment.legacy && <label className="expense-payment-history__upload">Replace PDFs<input type="file" accept="application/pdf,.pdf" multiple aria-label={`Replace proofs for payment ${payment.id}`} onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ''; if (files.length) replacePaymentProofs(selectedExpense, payment, files); }} /></label>}
+                    </div>}
+                    {payment.cancelReason && <div className="expense-payment-history__meta">Reason: {payment.cancelReason}</div>}
+                  </div>;
+                }) : <span className="expense-payment-history__empty">No payments recorded</span>}
+              </div></>}
               {isGeneric && selectedExpense.pdfUrl && (
                 <>
                   <strong>PDF</strong>
@@ -1274,7 +1421,12 @@ export default function Expenses() {
               <Receipt size={20} color="var(--accent-color)" />
               {statusFilter === 'all' ? 'All Expenses' : `${statusFilter} Expenses`}
             </h3>
-          {expenses.length > 0 && (
+            {isTravel && <div className="expense-travel-table-filters">
+              <label className="expense-travel-table-filters__payment">Payment status<select aria-label="Filter by payment status" className="input-field" value={paymentStatusFilter} onChange={e => setPaymentStatusFilter(e.target.value)}><option value="all">All</option><option value="Unpaid">Unpaid</option><option value="Partially Paid">Partially Paid</option><option value="Paid">Paid</option></select></label>
+              {expenses.length > 0 && <DateRangeFilter value={dateFilter} onChange={setDateFilter} label={null} />}
+              {expenses.length > 0 && visibleExpenses.length !== expenses.length && <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{visibleExpenses.length} of {expenses.length}</span>}
+            </div>}
+          {!isTravel && expenses.length > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <DateRangeFilter value={dateFilter} onChange={setDateFilter} label={null} />
                 {visibleExpenses.length !== expenses.length && (
@@ -1333,7 +1485,20 @@ export default function Expenses() {
                 background: 'var(--surface-color)',
               }}
             >
-              <table className={`expenses-table${isGeneric ? ' expenses-table--generic' : ''}`} style={{ width: '100%', minWidth: isGeneric ? `${genericExpenseTableMinWidth}px` : '1540px', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.875rem', tableLayout: 'fixed' }} onMouseDown={handleExpenseTableMouseDown}>
+              <table className={`expenses-table${isGeneric ? ' expenses-table--generic' : ''}`} style={{ width: '100%', minWidth: isGeneric ? `${genericExpenseTableMinWidth}px` : isTravel ? '2177px' : '1540px', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.875rem', tableLayout: 'fixed' }} onMouseDown={handleExpenseTableMouseDown}>
+                <colgroup>
+                  {isGeneric ? genericExpenseColumnWidths.map((width, index) => <col key={GENERIC_EXPENSE_COLUMNS[index].key} style={{ width: `${width}px` }} />) : <col style={{ width: '220px' }} />}
+                  {!isGeneric && <>
+                    <col style={{ width: '140px' }} /> {/* Amount */}
+                    {isTravel && <><col style={{ width: '140px' }} /><col style={{ width: '140px' }} /><col style={{ width: '145px' }} /></>}
+                    <col style={{ width: '190px' }} /> {/* Payment Mode */}
+                    <col style={{ width: '150px' }} /> {/* Category */}
+                    <col style={{ width: '130px' }} /> {/* Status */}
+                    <col style={{ width: '220px' }} /> {/* User */}
+                    <col style={{ width: '150px' }} /> {/* Date */}
+                    <col style={{ width: isTravel ? '552px' : '340px' }} /> {/* Actions */}
+                  </>}
+                </colgroup>
                 <thead>
                   <tr style={{ textAlign: 'left' }}>
                     {isGeneric && <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)', textAlign: 'center', cursor: 'col-resize' }}>#</th>}
@@ -1374,8 +1539,9 @@ export default function Expenses() {
                             )
                           )}
                         </span>
-                      ) : 'Amount'}
+                      ) : 'Total Amount'}
                     </th>
+                    {isTravel && <><th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: 600, background: 'var(--bg-color)' }}>Paid Amount</th><th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: 600, background: 'var(--bg-color)' }}>Balance Due</th><th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: 600, background: 'var(--bg-color)' }}>Payment Status</th></>}
                     <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Payment Mode</th>
                     <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Category</th>
                     {isGeneric && <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Expense Type</th>}
@@ -1385,22 +1551,9 @@ export default function Expenses() {
                     <th className="expenses-table__actions-header" style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Actions</th>
                   </tr>
                 </thead>
-                  <colgroup>
-                    {isGeneric ? genericExpenseColumnWidths.map((width, index) => <col key={GENERIC_EXPENSE_COLUMNS[index].key} style={{ width: `${width}px` }} />) : <col style={{ width: '220px' }} />}
-                    {!isGeneric && <>
-                    <col style={{ width: isGeneric ? '120px' : '140px' }} /> {/* Amount */}
-                    <col style={{ width: isGeneric ? '145px' : '190px' }} /> {/* Payment Mode */}
-                    <col style={{ width: isGeneric ? '120px' : '150px' }} /> {/* Category */}
-                    {isGeneric && <col style={{ width: '130px' }} />}
-                    <col style={{ width: isGeneric ? '105px' : '130px' }} /> {/* Status */}
-                    <col style={{ width: isGeneric ? '150px' : '220px' }} /> {/* User */}
-                    <col style={{ width: isGeneric ? '120px' : '150px' }} /> {/* Date */}
-                    <col style={{ width: isGeneric ? '260px' : '340px' }} /> {/* Actions */}
-                    </>}
-                  </colgroup>
                 <tbody>
                   {visibleExpenses.map((exp, index) => {
-                    const paymentLabel = paymentModeOnlyLabel(exp.notes);
+                    const paymentLabel = isTravel && exp.payments?.length ? [...new Set(exp.payments.filter(payment => payment.status === 'ACTIVE').map(payment => payment.method === 'upi' ? 'UPI' : payment.method[0].toUpperCase() + payment.method.slice(1)))].join(', ') || '—' : paymentModeOnlyLabel(exp.notes);
                     return (
                     <tr key={exp.id} style={{ borderBottom: '1px solid var(--border-color)', transition: '0.15s' }}
                       onMouseEnter={e => e.currentTarget.style.background = 'var(--subtle-bg-2)'}
@@ -1410,6 +1563,7 @@ export default function Expenses() {
                       <td style={{ padding: '0.75rem 0.5rem', fontWeight: '600', color: '#10b981' }}>
                         {formatExpenseAmount(exp.amount, exp.currency)}
                       </td>
+                      {isTravel && <><td style={{ padding: '0.75rem 0.5rem' }}>{formatExpenseAmount(exp.paidAmount || 0, exp.currency)}</td><td style={{ padding: '0.75rem 0.5rem' }}>{formatExpenseAmount(exp.balanceDue ?? exp.amount, exp.currency)}</td><td style={{ padding: '0.75rem 0.5rem' }}><PaymentStatusBadge status={exp.paymentStatus} /></td></>}
                       <td style={{ padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', overflow: 'hidden' }}>
                         <button
                           type="button"
@@ -1447,6 +1601,7 @@ export default function Expenses() {
                           >
                             <Eye size={14} />
                           </button>
+                          {canRecordPayment && Number(exp.balanceDue) > 0 && <button type="button" className="expense-record-payment-action" onClick={() => { setPaymentExpense(exp); setPaymentForm({ amount: '', method: 'cash', paidAt: new Date().toISOString().slice(0, 10), transactionRef: '', proofs: [], idempotencyKey: crypto.randomUUID() }); }}>Record Payment</button>}
                           {exp.status === 'Draft' && (
                             <>
                               <button

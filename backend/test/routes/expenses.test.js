@@ -50,6 +50,9 @@ authMw.verifyRole = () => (_req, _res, next) => next();
 const eventBus = requireCJS('../../lib/eventBus');
 eventBus.emitEvent = vi.fn();
 
+const s3Service = requireCJS('../../services/s3Service');
+s3Service.uploadFile = vi.fn();
+
 // Prisma singleton patching — bare vi.fn() surfaces for the models the route
 // touches (expense + user).
 prisma.expense = {
@@ -57,8 +60,11 @@ prisma.expense = {
   findFirst: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  updateMany: vi.fn(),
   delete: vi.fn(),
 };
+prisma.expensePayment = { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn(), update: vi.fn() };
+prisma.travelTallySyncQueue = { findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() };
 prisma.expenseType = {
   findMany: vi.fn(),
   findFirst: vi.fn(),
@@ -98,6 +104,11 @@ beforeEach(() => {
   prisma.expense.findFirst.mockReset();
   prisma.expense.create.mockReset();
   prisma.expense.update.mockReset();
+  prisma.expense.updateMany.mockReset();
+  Object.values(prisma.expensePayment).forEach(mock => mock.mockReset());
+  Object.values(prisma.travelTallySyncQueue).forEach(mock => mock.mockReset());
+  prisma.travelTallySyncQueue.findUnique.mockResolvedValue(null);
+  prisma.travelTallySyncQueue.upsert.mockResolvedValue({ id: 1, status: 'PENDING' });
   prisma.expense.delete.mockReset();
   prisma.expenseType.findMany.mockReset();
   prisma.expenseType.findFirst.mockReset();
@@ -110,8 +121,137 @@ beforeEach(() => {
   prisma.tenantSetting.findUnique.mockReset();
   prisma.$transaction.mockClear();
   eventBus.emitEvent.mockClear();
+  s3Service.uploadFile.mockReset();
   // Sensible defaults
   prisma.user.findUnique.mockResolvedValue({ name: 'Test Employee' });
+});
+
+describe('Travel expense payments', () => {
+  const travel = () => makeApp({ vertical: 'travel' });
+  test('replaces an existing legacy proof with multiple PDFs', async () => {
+    prisma.expensePayment.findFirst.mockResolvedValue({ id: 8, tenantId: 1, expenseId: 31, status: 'ACTIVE', proofUrl: 'https://files.example.test/old.pdf' });
+    prisma.expensePayment.updateMany.mockResolvedValue({ count: 1 });
+    s3Service.uploadFile.mockResolvedValueOnce('https://files.example.test/new-1.pdf').mockResolvedValueOnce('https://files.example.test/new-2.pdf');
+    const response = await request(travel()).post('/api/expenses/31/payments/8/proofs/replace')
+      .attach('documents', Buffer.from('%PDF-1.4 first'), { filename: 'first.pdf', contentType: 'application/pdf' })
+      .attach('documents', Buffer.from('%PDF-1.4 second'), { filename: 'second.pdf', contentType: 'application/pdf' });
+    expect(response.status).toBe(200);
+    expect(response.body.proofs.map(proof => proof.name)).toEqual(['first.pdf', 'second.pdf']);
+    expect(JSON.parse(prisma.expensePayment.updateMany.mock.calls[0][0].data.proofUrl)).toHaveLength(2);
+    expect(s3Service.uploadFile).toHaveBeenCalledTimes(2);
+    expect(s3Service.uploadFile.mock.calls[0][4]).toEqual({ requireCloud: true });
+  });
+
+  test('allows initial proofs but blocks replacing when no proof exists', async () => {
+    prisma.expensePayment.findFirst.mockResolvedValue({ id: 8, tenantId: 1, expenseId: 31, status: 'ACTIVE', proofUrl: null });
+    prisma.expensePayment.updateMany.mockResolvedValue({ count: 1 });
+    s3Service.uploadFile.mockResolvedValue('https://files.example.test/first.pdf');
+    const initial = await request(travel()).post('/api/expenses/31/payments/8/proofs')
+      .attach('documents', Buffer.from('%PDF-1.4 first'), { filename: 'first.pdf', contentType: 'application/pdf' });
+    expect(initial.status).toBe(200);
+    const replace = await request(travel()).post('/api/expenses/31/payments/8/proofs/replace')
+      .attach('documents', Buffer.from('%PDF-1.4 second'), { filename: 'second.pdf', contentType: 'application/pdf' });
+    expect(replace.status).toBe(409);
+    expect(s3Service.uploadFile).toHaveBeenCalledTimes(1);
+  });
+
+  test('rejects non-PDF payment proofs', async () => {
+    const response = await request(travel()).post('/api/expenses/31/payments/8/proofs')
+      .attach('documents', Buffer.from('document'), { filename: 'note.doc', contentType: 'application/msword' });
+    expect(response.status).toBe(400);
+    expect(s3Service.uploadFile).not.toHaveBeenCalled();
+  });
+  test.each([
+    [{ cash: 25 }, 25, 'Partially Paid'],
+    [{ cash: 25, upi: 75 }, 100, 'Paid'],
+  ])('creates expense with payment breakdown %j', async (payment, paidAmount, paymentStatus) => {
+    prisma.expense.create.mockImplementation(async ({ data }) => ({ id: 31, ...data, createdAt: new Date() }));
+    prisma.expensePayment.create.mockImplementation(async ({ data }) => ({ id: prisma.expensePayment.create.mock.calls.length, ...data }));
+    const response = await request(travel()).post('/api/expenses').send({ title: 'Office supplies', amount: 100, expenseType: 'OFFICE', notes: JSON.stringify({ payment }) });
+    expect(response.status).toBe(201);
+    expect(response.body.paidAmount).toBe(paidAmount);
+    expect(response.body.paymentStatus).toBe(paymentStatus);
+    expect(prisma.expensePayment.create).toHaveBeenCalledTimes(Object.values(payment).filter(Boolean).length);
+    expect(prisma.travelTallySyncQueue.upsert).toHaveBeenCalledTimes(1 + Object.values(payment).filter(Boolean).length);
+    expect(prisma.travelTallySyncQueue.upsert.mock.calls[0][0].create.voucherType).toBe('PURCHASE');
+  });
+
+  test.each([undefined, {}, { cash: 0 }])('rejects a Travel expense with no payment: %j', async payment => {
+    const response = await request(travel()).post('/api/expenses').send({
+      title: 'Office supplies', amount: 100, expenseType: 'OFFICE',
+      ...(payment !== undefined && { notes: JSON.stringify({ payment }) }),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('PAYMENT_REQUIRED');
+    expect(prisma.expense.create).not.toHaveBeenCalled();
+  });
+
+  test.each([{ cash: -1 }, { cash: 101 }])('rejects invalid initial payments %j', async payment => {
+    const response = await request(travel()).post('/api/expenses').send({ title: 'Office supplies', amount: 100, expenseType: 'OFFICE', notes: JSON.stringify({ payment }) });
+    expect(response.status).toBe(400);
+    expect(prisma.expense.create).not.toHaveBeenCalled();
+  });
+
+  test('records multiple payments and rejects a concurrent or excess payment', async () => {
+    let paidAmount = 0;
+    prisma.expense.findFirst.mockImplementation(async () => ({ id: 31, tenantId: 1, title: 'Office', amount: 100, paidAmount, notes: '{}' }));
+    prisma.expensePayment.findUnique.mockResolvedValue(null);
+    prisma.expense.updateMany.mockImplementation(async ({ where, data }) => {
+      if (where.paidAmount !== paidAmount) return { count: 0 };
+      paidAmount = data.paidAmount;
+      return { count: 1 };
+    });
+    prisma.expensePayment.create.mockImplementation(async ({ data }) => ({ id: prisma.expensePayment.create.mock.calls.length, ...data }));
+    const app = travel();
+    const first = await request(app).post('/api/expenses/31/payments').send({ amount: 40, method: 'cash', paidAt: '2026-12-18', idempotencyKey: 'payment-one' });
+    const second = await request(app).post('/api/expenses/31/payments').send({ amount: 60, method: 'upi', paidAt: '2026-12-18', idempotencyKey: 'payment-two' });
+    const excess = await request(app).post('/api/expenses/31/payments').send({ amount: 1, method: 'cash', paidAt: '2026-12-18', idempotencyKey: 'payment-three' });
+    expect(first.body.expense.paymentStatus).toBe('Partially Paid');
+    expect(second.body.expense.paymentStatus).toBe('Paid');
+    expect(excess.status).toBe(400);
+    expect(prisma.expensePayment.create).toHaveBeenCalledTimes(2);
+  });
+
+  test('rejects payment recording for unauthorised Travel users', async () => {
+    const response = await request(makeApp({ vertical: 'travel', role: 'USER' })).post('/api/expenses/31/payments').send({ amount: 10, method: 'cash', paidAt: '2026-12-18', idempotencyKey: 'payment-user' });
+    expect(response.status).toBe(403);
+    expect(prisma.expensePayment.create).not.toHaveBeenCalled();
+  });
+
+  test('derives a legacy expense balance from its payment breakdown', async () => {
+    prisma.expense.findMany.mockResolvedValue([{ id: 31, amount: 100, paidAmount: 0, notes: JSON.stringify({ payment: { cash: 25 } }) }]);
+    const response = await request(travel()).get('/api/expenses');
+    expect(response.body[0]).toMatchObject({ paidAmount: 25, balanceDue: 75, paymentStatus: 'Partially Paid' });
+  });
+});
+
+describe('POST /api/expenses/:id/pdf', () => {
+  test('allows Travel CRM bill uploads without crossing tenant boundaries', async () => {
+    prisma.expense.findFirst.mockResolvedValue({ id: 33 });
+    prisma.expense.update.mockResolvedValue({
+      pdfUrl: 'https://cdn.example.test/travel-crm/tenant-1/expenses/33/bill.pdf',
+      pdfFileName: 'bill.pdf',
+      pdfMimeType: 'application/pdf',
+      pdfSize: 4,
+    });
+    s3Service.uploadFile.mockResolvedValue('https://cdn.example.test/travel-crm/tenant-1/expenses/33/bill.pdf');
+
+    const res = await request(makeApp({ tenantId: 1, vertical: 'travel' }))
+      .post('/api/expenses/33/pdf')
+      .attach('document', Buffer.from('%PDF'), { filename: 'bill.pdf', contentType: 'application/pdf' });
+
+    expect(res.status).toBe(200);
+    expect(prisma.expense.findFirst).toHaveBeenCalledWith({
+      where: { id: 33, tenantId: 1 },
+      select: { id: true },
+    });
+    expect(s3Service.uploadFile).toHaveBeenCalledWith(
+      expect.any(Buffer),
+      'bill.pdf',
+      'application/pdf',
+      'travel-crm/tenant-1/expenses/33',
+    );
+  });
 });
 
 describe('POST /api/expenses/public-form/:token', () => {
@@ -373,6 +513,31 @@ describe('POST /api/expenses — create', () => {
     expect(res.status).toBe(201);
     expect(prisma.expense.create.mock.calls[0][0].data.status).toBe('Pending');
     expect(prisma.expense.create.mock.calls[0][0].data.approvedById).toBeUndefined();
+  });
+
+  test.each([
+    ['ADMIN', 'Approved', 7],
+    ['MANAGER', 'Pending', undefined],
+  ])('travel %s expense starts as %s', async (role, status, approvedById) => {
+    prisma.expense.create.mockImplementation(async ({ data }) => ({ id: 110, ...data, user: null }));
+    prisma.expensePayment.create.mockImplementation(async ({ data }) => ({ id: 1, ...data }));
+
+    const res = await request(makeApp({ role, userId: 7, vertical: 'travel' }))
+      .post('/api/expenses')
+      .send({ title: 'Travel office expense', amount: 100, expenseType: 'OFFICE', status: 'Pending', notes: JSON.stringify({ payment: { cash: 25 } }) });
+
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe(status);
+    expect(prisma.expense.create.mock.calls[0][0].data).toEqual(expect.objectContaining({
+      status,
+      ...(approvedById && { approvedById }),
+    }));
+    if (approvedById) {
+      expect(eventBus.emitEvent).not.toHaveBeenCalledWith('expense.created', expect.anything(), 1);
+    } else {
+      expect(prisma.expense.create.mock.calls[0][0].data.approvedById).toBeUndefined();
+      expect(eventBus.emitEvent).toHaveBeenCalledWith('expense.created', expect.anything(), 1);
+    }
   });
 
   test('legacy generic callers can create an expense without the new type id', async () => {

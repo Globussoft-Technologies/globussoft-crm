@@ -1295,16 +1295,16 @@ router.get(
       if (row.transactionType === "PURCHASE" && payload.supplierId) mappingCandidates.push({ sourceType: "SUPPLIER", sourceKey: sourceKey("SUPPLIER", payload.supplierId), transactionType: "PURCHASE" });
       if (row.sourceType === "TRAVEL_INVOICE_PAYMENT" && payload.contactId) mappingCandidates.push({ sourceType: "CUSTOMER", sourceKey: sourceKey("CUSTOMER", payload.contactId), transactionType: row.transactionType === "RECEIPT" ? "SALES" : "PAYMENT" });
       if (row.sourceType === "SUPPLIER_PAYABLE_PAYMENT" && payload.supplierId) mappingCandidates.push({ sourceType: "SUPPLIER", sourceKey: sourceKey("SUPPLIER", payload.supplierId), transactionType: "PURCHASE" });
-      if (row.sourceType === "OFFICE_EXPENSE" || row.sourceType === "TRIP_EXPENSE") mappingCandidates.push({ sourceType: "EXPENSE", sourceKey: sourceKey("EXPENSE", payload.category || row.partyName), transactionType: "PAYMENT" });
+      if (["OFFICE_EXPENSE", "TRIP_EXPENSE", "EXPENSE_PAYMENT", "EXPENSE_PAYMENT_REVERSAL"].includes(row.sourceType)) mappingCandidates.push({ sourceType: "EXPENSE", sourceKey: sourceKey("EXPENSE", payload.category || row.partyName), transactionType: ["EXPENSE_PAYMENT", "EXPENSE_PAYMENT_REVERSAL"].includes(row.sourceType) ? "PURCHASE" : row.transactionType });
       if (row.sourceType === "SALARY_INCENTIVE" || row.transactionType === "SALARY") mappingCandidates.push({ sourceType: "SALARY", sourceKey: sourceKey("SALARY", payload.commissionId || row.sourceId), transactionType: "SALARY" });
       if (row.transactionType === "RECEIPT" || row.transactionType === "PAYMENT") {
-        const paymentKey = payload.method || "BANK";
+        const paymentKey = payload.paymentMode || payload.method || "BANK";
         mappingCandidates.push({ sourceType: "PAYMENT", sourceKey: sourceKey("PAYMENT", paymentKey), transactionType: "PAYMENT" });
       }
       const resolvedMapping = mappingCandidates.length
         ? await prisma.travelTallyMapping.findFirst({ where: { tenantId: req.travelTenant.id, subBrand: row.subBrand, OR: mappingCandidates } , include: { tallyLedger: true } })
         : null;
-      const paymentMapping = row.transactionType === "PAYMENT"
+      const paymentMapping = row.transactionType === "PAYMENT" || row.sourceType === "EXPENSE_PAYMENT_REVERSAL"
         ? await prisma.travelTallyMapping.findFirst({ where: { tenantId: req.travelTenant.id, subBrand: row.subBrand, sourceType: "PAYMENT", transactionType: "PAYMENT", sourceKey: sourceKey("PAYMENT", payload.paymentMode || payload.method || "BANK") }, include: { tallyLedger: true } })
         : null;
       const partyTransactionType = row.sourceType === "TRAVEL_INVOICE_PAYMENT" ? (row.transactionType === "RECEIPT" ? "SALES" : "PAYMENT") : row.sourceType === "SUPPLIER_PAYABLE_PAYMENT" ? "PURCHASE" : "PAYMENT";
@@ -1571,6 +1571,7 @@ router.get(
               notes: true,
               category: true,
               status: true,
+              payments: { where: { status: "ACTIVE" }, select: { id: true, amount: true, method: true, paidAt: true, transactionRef: true } },
             },
           }),
           prisma.travelSupplierPayable.findMany({
@@ -1865,7 +1866,7 @@ router.get(
       const quoteRows = quoteIds.length
         ? await prisma.travelQuote.findMany({
             where: { tenantId: req.travelTenant.id, id: { in: [...new Set(quoteIds)] } },
-            select: { id: true, lines: { select: { lineType: true, description: true }, orderBy: { sortOrder: "asc" } } },
+            select: { id: true, createdAt: true, lines: { select: { lineType: true, description: true }, orderBy: { sortOrder: "asc" } } },
           })
         : [];
       const quoteMap = Object.fromEntries(quoteRows.map((quote) => [quote.id, quote]));
@@ -2179,6 +2180,7 @@ router.get(
           amount: Number(expense.amount || 0),
           currency: expense.currency || "INR",
           status: "approved",
+          createdAt: expense.createdAt,
           paidAt: expense.expenseDate || expense.createdAt,
           transactionDate: expense.expenseDate || expense.createdAt,
           paymentMode: "expense",
@@ -2204,12 +2206,9 @@ router.get(
         const methods = ["cash", "card", "online", "upi"]
           .map((method) => ({ method, amount: Number(payment[method] || 0) }))
           .filter((row) => Number.isFinite(row.amount) && row.amount > 0);
-        // Legacy expenses without a payment split are treated as bank
-        // transactions because only an explicitly recorded cash portion is
-        // allowed into the Cash Ledger.
-        if (methods.length === 0) methods.push({ method: "manual", amount: Number(expense.amount || 0) });
-        return methods.map(({ method, amount }) => ({
-          paymentId: `trip-expense-${expense.id}-${method}`,
+        methods.push(...(expense.payments || []).map(row => ({ method: row.method, amount: Number(row.amount), id: row.id, paidAt: row.paidAt, transactionRef: row.transactionRef })));
+        return methods.map(({ method, amount, id, paidAt, transactionRef }) => ({
+          paymentId: id ? `trip-expense-payment-${id}` : `trip-expense-${expense.id}-${method}`,
           transactionType: "PAYMENT",
           customer: expense.title,
           invoice: `EXP-${expense.id}`,
@@ -2218,9 +2217,9 @@ router.get(
           currency: "INR",
           paymentMethod: method,
           paymentMode: method,
-          paidAt: expense.expenseDate || expense.createdAt,
-          transactionDate: expense.expenseDate || expense.createdAt,
-          reference: `EXP-${expense.id}`,
+          paidAt: paidAt || expense.expenseDate || expense.createdAt,
+          transactionDate: paidAt || expense.expenseDate || expense.createdAt,
+          reference: transactionRef || `EXP-${expense.id}`,
           subBrand: notes.subBrand || null,
           itineraryId: Number(notes.itineraryId) || null,
           tripId: Number(notes.tmcTripId) || null,
@@ -2431,6 +2430,7 @@ router.get(
           },
         ],
         customerDetails,
+        quoteCreatedAtById: Object.fromEntries(quoteRows.map((quote) => [quote.id, quote.createdAt])),
         paymentDetails: bankAndCashTransactions,
         supplierDetails,
         payableDetails,

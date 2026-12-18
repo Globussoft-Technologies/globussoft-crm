@@ -8,8 +8,39 @@ const { verifyToken } = require("../middleware/auth");
 const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { enqueueTransaction } = require("../lib/travelTallyMasters");
 const { writeAudit } = require("../lib/audit");
-const { uploadDocumentSingle, validateDocument } = require("../middleware/uploadHandler");
+const { uploadDocumentSingle, uploadDocumentMultiple, validateDocument, validateDocuments } = require("../middleware/uploadHandler");
 const { uploadFile } = require("../services/s3Service");
+const METHODS = new Set(["cash", "card", "online", "upi"]);
+const cents = value => Math.round(Number(value) * 100);
+function legacyPayments(expense) {
+  try {
+    const notes = typeof expense.notes === "string" ? JSON.parse(expense.notes) : expense.notes;
+    return Object.entries(notes?.payment || {}).filter(([method, amount]) => METHODS.has(method) && Number(amount) > 0)
+      .map(([method, amount]) => ({ id: `legacy-${method}`, method, amount: Number(amount), paidAt: expense.expenseDate || expense.createdAt, status: "ACTIVE", legacy: true }));
+  } catch { return []; }
+}
+function paymentProofs(value) {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed.filter(item => item && typeof item.url === "string").map(item => ({ url: item.url, name: String(item.name || "Payment proof") }));
+  } catch { /* Legacy rows store one URL directly. */ }
+  return [{ url: value, name: "Payment proof" }];
+}
+function withPaymentProofs(payment) {
+  const proofs = paymentProofs(payment.proofUrl);
+  return { ...payment, proofUrl: proofs[0]?.url || null, proofs };
+}
+function summarize(expense) {
+  const baseline = legacyPayments(expense).reduce((sum, row) => sum + cents(row.amount), 0);
+  const paid = Math.max(cents(expense.paidAmount || 0), baseline);
+  const total = cents(expense.amount);
+  return { ...expense, paidAmount: paid / 100, balanceDue: Math.max(0, total - paid) / 100,
+    paymentStatus: paid === 0 ? "Unpaid" : paid >= total ? "Paid" : "Partially Paid",
+    ...(expense.payments && { payments: [...legacyPayments(expense), ...expense.payments.map(withPaymentProofs)] }) };
+}
+const travelOnly = (req, res, next) => req.user.vertical === "travel" ? next() : res.status(404).json({ error: "Expense payment not found", code: "NOT_FOUND" });
+const paymentGate = (req, res, next) => ["ADMIN", "MANAGER"].includes(req.user.role) ? next() : res.status(403).json({ error: "Payment recording requires a manager or admin", code: "FORBIDDEN" });
 
 function publicLinkIsActive(link) {
   return link && !link.revokedAt && !link.usedAt && new Date(link.expiresAt).getTime() > Date.now();
@@ -41,7 +72,7 @@ const expenseDecisionGate = roleOrWellnessPermissionForSharedRoute(
 // shape from slices 1-5.
 router.get("/", async (req, res) => {
   try {
-    const { status, category } = req.query;
+    const { status, category, paymentStatus } = req.query;
     const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 100, 500));
     const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
 
@@ -51,13 +82,16 @@ router.get("/", async (req, res) => {
     };
     if (status) where.status = status;
     if (category) where.category = category;
+    if (req.user.vertical === "travel" && paymentStatus) {
+      if (!["Unpaid", "Partially Paid", "Paid"].includes(paymentStatus)) return res.status(400).json({ error: "Invalid payment status", code: "INVALID_PAYMENT_STATUS" });
+      // Legacy notes require read-time derivation, so filter after fetching.
+    }
 
     const isSummary = req.query.fields === "summary";
     const findManyArgs = {
       where,
       orderBy: { createdAt: "desc" },
-      take: limit,
-      skip: offset,
+      ...(req.user.vertical === "travel" && paymentStatus ? {} : { take: limit, skip: offset }),
     };
     if (isSummary) {
       findManyArgs.select = {
@@ -65,6 +99,7 @@ router.get("/", async (req, res) => {
         title: true,
         submitterName: true,
         amount: true,
+        ...(req.user.vertical === "travel" && { paidAmount: true, notes: true }),
         category: true,
         expenseType: true,
         status: true,
@@ -76,12 +111,13 @@ router.get("/", async (req, res) => {
         createdAt: true,
       };
     } else {
-      findManyArgs.include = { user: true, contact: true };
+      findManyArgs.include = { user: true, contact: true, ...(req.user.vertical === "travel" && { payments: { where: { status: "ACTIVE" }, select: { id: true, method: true, amount: true, paidAt: true, transactionRef: true, proofUrl: true, status: true } } }) };
     }
 
     const expenses = await prisma.expense.findMany(findManyArgs);
 
-    res.json(expenses);
+    const rows = req.user.vertical === "travel" ? expenses.map(summarize) : expenses;
+    res.json(paymentStatus && req.user.vertical === "travel" ? rows.filter(row => row.paymentStatus === paymentStatus).slice(offset, offset + limit) : rows);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Failed to fetch Expenses" });
@@ -208,12 +244,14 @@ router.post("/public-form/:token/pdf", uploadDocumentSingle, validateDocument, a
 router.post("/:id/pdf", verifyToken, uploadDocumentSingle, validateDocument, async (req, res) => {
   let file = req.file;
   try {
-    if (req.user.vertical !== "generic") return res.status(404).json({ error: "Expense PDF upload not found" });
+    const vertical = String(req.user.vertical || "").toLowerCase();
+    if (vertical !== "generic" && vertical !== "travel") return res.status(404).json({ error: "Expense PDF upload not found" });
     const id = parseInt(req.params.id, 10);
     const existing = await prisma.expense.findFirst({ where: { id, tenantId: req.user.tenantId }, select: { id: true } });
     if (!existing) return res.status(404).json({ error: "Expense not found" });
     const buffer = await fs.promises.readFile(file.path);
-    const url = await uploadFile(buffer, file.originalname, file.mimetype, `generic-crm/tenant-${req.user.tenantId}/expenses/${id}`);
+    const verticalFolder = vertical === "travel" ? "travel-crm" : "generic-crm";
+    const url = await uploadFile(buffer, file.originalname, file.mimetype, `${verticalFolder}/tenant-${req.user.tenantId}/expenses/${id}`);
     const updated = await prisma.expense.update({ where: { id }, data: { pdfUrl: url, pdfFileName: file.originalname, pdfMimeType: file.mimetype, pdfSize: file.size } });
     res.json({ pdfUrl: updated.pdfUrl, pdfFileName: updated.pdfFileName, pdfMimeType: updated.pdfMimeType, pdfSize: updated.pdfSize });
   } catch (err) {
@@ -390,6 +428,107 @@ router.post("/types", async (req, res) => {
   }
 });
 
+router.post("/:id/payments", verifyToken, travelOnly, paymentGate, async (req, res) => {
+  const id = Number(req.params.id);
+  const amount = Number(req.body?.amount);
+  const method = String(req.body?.method || "").toLowerCase();
+  const key = String(req.body?.idempotencyKey || "");
+  const paidAt = new Date(req.body?.paidAt || "");
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid expense ID", code: "INVALID_ID" });
+  if (!Number.isFinite(amount) || cents(amount) <= 0 || Math.abs(cents(amount) - amount * 100) > 1e-6 || !METHODS.has(method) || Number.isNaN(paidAt.getTime()) || !/^[a-zA-Z0-9_-]{8,80}$/.test(key)) return res.status(400).json({ error: "Valid amount, method, date and idempotency key are required", code: "INVALID_PAYMENT" });
+  try {
+    const result = await prisma.$transaction(async tx => {
+      const duplicate = await tx.expensePayment.findUnique({ where: { tenantId_idempotencyKey: { tenantId: req.user.tenantId, idempotencyKey: key } } });
+      if (duplicate) return { duplicate };
+      const expense = await tx.expense.findFirst({ where: { id, tenantId: req.user.tenantId } });
+      if (!expense) return { missing: true };
+      const summary = summarize(expense);
+      if (cents(amount) > cents(summary.balanceDue)) return { excess: true };
+      const updated = await tx.expense.updateMany({ where: { id, tenantId: req.user.tenantId, paidAmount: expense.paidAmount }, data: { paidAmount: (cents(summary.paidAmount) + cents(amount)) / 100 } });
+      if (updated.count !== 1) return { conflict: true };
+      const payment = await tx.expensePayment.create({ data: { tenantId: req.user.tenantId, expenseId: id, amount, method, paidAt, transactionRef: req.body.transactionRef ? String(req.body.transactionRef).slice(0, 120) : null, recordedById: req.user.userId, idempotencyKey: key } });
+      const metadata = JSON.parse(expense.notes || "{}");
+      await enqueueTransaction({ prismaClient: tx, tenantId: req.user.tenantId, subBrand: metadata.subBrand || null, sourceType: "EXPENSE_PAYMENT", sourceId: payment.id, reference: `EXP-${id}-PAY-${payment.id}`, transactionType: "PAYMENT", partyName: expense.title, amount, voucherType: "PAYMENT", tripId: metadata.tmcTripId || null, payload: { expenseId: id, category: expense.category, paymentMode: method, gstRate: expense.gstRate, quoteId: metadata.quoteId, tmcTripId: metadata.tmcTripId, costCentreCode: metadata.tmcTripId ? `TMC-TRIP-${metadata.tmcTripId}` : null } });
+      return { payment, expense: summarize({ ...expense, paidAmount: (cents(summary.paidAmount) + cents(amount)) / 100 }) };
+    });
+    if (result.missing) return res.status(404).json({ error: "Expense not found", code: "NOT_FOUND" });
+    if (result.excess) return res.status(400).json({ error: "Payment exceeds outstanding balance", code: "EXCESS_PAYMENT" });
+    if (result.conflict) return res.status(409).json({ error: "Expense balance changed; retry payment", code: "PAYMENT_CONFLICT" });
+    if (result.duplicate) return res.status(409).json({ error: "Payment already recorded", code: "DUPLICATE_PAYMENT" });
+    await writeAudit("ExpensePayment", "CREATE", result.payment.id, req.user.userId, req.user.tenantId, { expenseId: id, amount, method });
+    res.status(201).json(result);
+  } catch (error) {
+    if (error.code === "P2002") return res.status(409).json({ error: "Payment already recorded", code: "DUPLICATE_PAYMENT" });
+    console.error("[expenses.payment]", error);
+    res.status(500).json({ error: "Failed to record payment", code: "PAYMENT_FAILED" });
+  }
+});
+
+async function savePaymentProofs(req, res, files, replace = false) {
+  try {
+    if (files.some(file => file.mimetype !== "application/pdf" || !/\.pdf$/i.test(file.originalname))) return res.status(400).json({ error: "Payment proofs must be PDFs", code: "INVALID_PROOF" });
+    const where = { id: Number(req.params.paymentId), expenseId: Number(req.params.id), tenantId: req.user.tenantId, status: "ACTIVE" };
+    const payment = await prisma.expensePayment.findFirst({ where });
+    if (!payment) return res.status(404).json({ error: "Payment not found", code: "NOT_FOUND" });
+    if (replace && !paymentProofs(payment.proofUrl).length) return res.status(409).json({ error: "This payment has no proofs to replace", code: "NO_PROOFS" });
+    if (!replace && paymentProofs(payment.proofUrl).length) return res.status(409).json({ error: "Use Replace PDFs for existing proofs", code: "PROOFS_EXIST" });
+    const uploaded = [];
+    for (const file of files) {
+      const buffer = await fs.promises.readFile(file.path);
+      const url = await uploadFile(buffer, `${crypto.randomUUID()}-${file.originalname}`, file.mimetype, `travel-crm/tenant-${req.user.tenantId}/expenses/${payment.expenseId}/payments/${payment.id}`, { requireCloud: true });
+      uploaded.push({ url, name: file.originalname });
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = attempt === 0 ? payment : await prisma.expensePayment.findFirst({ where });
+      if (!current) return res.status(409).json({ error: "Payment changed during upload", code: "PAYMENT_CONFLICT" });
+      const previousProofs = paymentProofs(current.proofUrl);
+      if ((replace && !previousProofs.length) || (!replace && previousProofs.length)) return res.status(409).json({ error: "Payment proofs changed; retry upload", code: "PAYMENT_CONFLICT" });
+      const proofs = uploaded;
+      const proofJson = JSON.stringify(proofs);
+      if (proofJson.length > 60000) return res.status(400).json({ error: "Too many payment proofs", code: "PROOF_LIMIT" });
+      const updated = await prisma.expensePayment.updateMany({ where: { ...where, proofUrl: current.proofUrl }, data: { proofUrl: proofJson } });
+      if (updated.count === 1) {
+        await writeAudit("ExpensePayment", "UPDATE", payment.id, req.user.userId, req.user.tenantId, { expenseId: payment.expenseId, action: replace ? "REPLACE_PROOFS" : "UPLOAD_PROOFS", previousProofs, newProofs: uploaded });
+        return res.json({ proofUrl: uploaded[0]?.url || null, proofUrls: proofs.map(item => item.url), proofs });
+      }
+    }
+    return res.status(409).json({ error: "Payment proofs changed; retry upload", code: "PAYMENT_CONFLICT" });
+  } catch (error) { console.error("[expenses.payment.proof]", error); res.status(500).json({ error: "Failed to upload payment proof to cloud storage", code: "UPLOAD_FAILED" }); }
+  finally { await Promise.all(files.map(file => file.path && fs.promises.unlink(file.path).catch(() => {}))); }
+}
+
+router.post("/:id/payments/:paymentId/proof", verifyToken, travelOnly, paymentGate, uploadDocumentSingle, validateDocument, (req, res) => savePaymentProofs(req, res, [req.file]));
+router.post("/:id/payments/:paymentId/proofs", verifyToken, travelOnly, paymentGate, uploadDocumentMultiple, validateDocuments, (req, res) => savePaymentProofs(req, res, req.files));
+router.post("/:id/payments/:paymentId/proofs/replace", verifyToken, travelOnly, paymentGate, uploadDocumentMultiple, validateDocuments, (req, res) => savePaymentProofs(req, res, req.files, true));
+
+router.post("/:id/payments/:paymentId/cancel", verifyToken, travelOnly, paymentGate, async (req, res) => {
+  const id = Number(req.params.id);
+  const paymentId = Number(req.params.paymentId);
+  const reason = String(req.body?.reason || "").trim();
+  if (!reason) return res.status(400).json({ error: "Cancellation reason is required", code: "REASON_REQUIRED" });
+  try {
+    const result = await prisma.$transaction(async tx => {
+      const payment = await tx.expensePayment.findFirst({ where: { id: paymentId, expenseId: id, tenantId: req.user.tenantId, status: "ACTIVE" } });
+      const expense = await tx.expense.findFirst({ where: { id, tenantId: req.user.tenantId } });
+      if (!payment || !expense) return { missing: true };
+      const updated = await tx.expense.updateMany({ where: { id, tenantId: req.user.tenantId, paidAmount: expense.paidAmount }, data: { paidAmount: Math.max(0, cents(expense.paidAmount) - cents(payment.amount)) / 100 } });
+      if (updated.count !== 1) return { conflict: true };
+      const cancelled = await tx.expensePayment.updateMany({ where: { id: paymentId, status: "ACTIVE" }, data: { status: "CANCELLED", cancelledAt: new Date(), cancelledById: req.user.userId, cancelReason: reason } });
+      if (cancelled.count !== 1) throw new Error("Payment cancellation conflict");
+      const queued = await tx.travelTallySyncQueue?.findUnique({ where: { tenantId_sourceType_sourceId_transactionType: { tenantId: req.user.tenantId, sourceType: "EXPENSE_PAYMENT", sourceId: paymentId, transactionType: "PAYMENT" } } });
+      if (queued?.status === "SYNCED") {
+        const metadata = JSON.parse(expense.notes || "{}");
+        await enqueueTransaction({ prismaClient: tx, tenantId: req.user.tenantId, subBrand: metadata.subBrand || null, sourceType: "EXPENSE_PAYMENT_REVERSAL", sourceId: paymentId, reference: `EXP-${id}-REV-${paymentId}`, transactionType: "RECEIPT", partyName: expense.title, amount: payment.amount, voucherType: "RECEIPT", tripId: metadata.tmcTripId || null, payload: { expenseId: id, category: expense.category, paymentMode: payment.method, reversalOf: queued.reference, reason, quoteId: metadata.quoteId, tmcTripId: metadata.tmcTripId, costCentreCode: metadata.tmcTripId ? `TMC-TRIP-${metadata.tmcTripId}` : null } });
+      } else if (queued) await tx.travelTallySyncQueue.updateMany({ where: { id: queued.id, status: { not: "SYNCED" } }, data: { status: "CANCELLED", lastError: reason } });
+      return { payment, expense };
+    });
+    if (result.missing) return res.status(404).json({ error: "Payment not found", code: "NOT_FOUND" });
+    if (result.conflict) return res.status(409).json({ error: "Expense balance changed", code: "PAYMENT_CONFLICT" });
+    await writeAudit("ExpensePayment", "CANCEL", paymentId, req.user.userId, req.user.tenantId, { expenseId: id, reason, amount: result.payment.amount });
+    res.json({ status: "CANCELLED" });
+  } catch (error) { console.error("[expenses.payment.cancel]", error); res.status(500).json({ error: "Failed to cancel payment", code: "PAYMENT_FAILED" }); }
+});
+
 // GET /api/expenses/:id — single expense
 router.get("/:id", async (req, res) => {
   try {
@@ -402,6 +541,10 @@ router.get("/:id", async (req, res) => {
     });
 
     if (!expense) return res.status(404).json({ error: "Expense not found" });
+    if (req.user.vertical === "travel") {
+      expense.payments = await prisma.expensePayment.findMany({ where: { tenantId: req.user.tenantId, expenseId: id }, orderBy: { createdAt: "asc" } });
+      return res.json(summarize(expense));
+    }
     res.json(expense);
   } catch (err) {
     console.error(err);
@@ -417,6 +560,21 @@ router.post("/", async (req, res) => {
     if (!title) return res.status(400).json({ error: "title is required" });
     if (amount === undefined || amount === null) return res.status(400).json({ error: "amount is required" });
     const isGeneric = req.user.vertical === "generic";
+    const isTravel = req.user.vertical === "travel";
+    const parsedAmount = Number(amount);
+    if (isTravel && (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || Math.abs(cents(parsedAmount) - parsedAmount * 100) > 1e-6)) return res.status(400).json({ error: "Amount must be a positive amount with at most two decimals", code: "INVALID_AMOUNT" });
+    let initialPayments = [];
+    if (isTravel) {
+      let payment = {};
+      try { payment = notes ? JSON.parse(notes).payment || {} : {}; } catch { return res.status(400).json({ error: "Invalid payment breakdown", code: "INVALID_PAYMENT" }); }
+      if (!payment || typeof payment !== "object" || Array.isArray(payment)) return res.status(400).json({ error: "Invalid payment breakdown", code: "INVALID_PAYMENT" });
+      for (const [method, value] of Object.entries(payment)) {
+        if (!METHODS.has(method) || !Number.isFinite(Number(value)) || Number(value) < 0 || Math.abs(cents(value) - Number(value) * 100) > 1e-6) return res.status(400).json({ error: "Invalid payment amount or method", code: "INVALID_PAYMENT" });
+        if (Number(value) > 0) initialPayments.push({ method, amount: Number(value) });
+      }
+      if (initialPayments.length === 0) return res.status(400).json({ error: "Enter at least one payment amount for a Travel expense", code: "PAYMENT_REQUIRED" });
+      if (initialPayments.reduce((sum, row) => sum + cents(row.amount), 0) > cents(parsedAmount)) return res.status(400).json({ error: "Payments exceed expense amount", code: "EXCESS_PAYMENT" });
+    }
     let genericExpenseType = null;
     if (isGeneric) {
       const parsedExpenseTypeId = parseInt(expenseTypeId, 10);
@@ -460,20 +618,26 @@ router.post("/", async (req, res) => {
     let expenseNotes = notes || null;
     try {
       const parsedNotes = notes ? JSON.parse(notes) : {};
+      if (isTravel) delete parsedNotes.payment;
       expenseNotes = JSON.stringify({ ...parsedNotes, expenseType: sourceType, subBrand: sourceSubBrand, quoteId: parsedQuoteId, tmcTripId: parsedTmcTripId });
     } catch {
       expenseNotes = JSON.stringify({ note: notes || null, expenseType: sourceType, subBrand: sourceSubBrand, quoteId: parsedQuoteId, tmcTripId: parsedTmcTripId });
     }
 
-    const expense = await prisma.expense.create({
+    let createdPayments = [];
+    const createExpense = async tx => {
+      const created = await tx.expense.create({
       data: {
         title,
         description: description || null,
-        amount: parseFloat(amount),
+        amount: isTravel ? parsedAmount : parseFloat(amount),
+        ...(isTravel && { paidAmount: initialPayments.reduce((sum, row) => sum + cents(row.amount), 0) / 100 }),
         category: sourceType === "TRIP" ? "Trip Expenses" : (category || "General"),
         ...(isGeneric && { expenseType: genericExpenseType.name, status: req.user.role === "ADMIN" ? "Approved" : "Pending", ...(req.user.role === "ADMIN" && { approvedById: req.user.userId }) }),
+        ...(isTravel && { status: req.user.role === "ADMIN" ? "Approved" : "Pending", ...(req.user.role === "ADMIN" && { approvedById: req.user.userId }) }),
         notes: expenseNotes,
         ...(isGeneric && { billingNumber: billingNumber || null, referenceNumber: referenceNumber || null, billDate: billDate ? new Date(billDate) : null, gstRate: gstRate === undefined || gstRate === "" ? null : Number(gstRate), includeGstInPdf: true }),
+        ...(isTravel && gstRate !== undefined && gstRate !== "" && { gstRate: Number(gstRate) }),
         receiptUrl: receiptUrl || null,
         expenseDate: expenseDate ? new Date(expenseDate) : new Date(),
         userId: req.user.userId ? parseInt(req.user.userId) : null,
@@ -481,19 +645,31 @@ router.post("/", async (req, res) => {
         tenantId: req.user.tenantId,
       },
       include: { user: true, contact: true },
-    });
+      });
+      if (isTravel) for (const [index, payment] of initialPayments.entries()) {
+        createdPayments.push(await tx.expensePayment.create({ data: { tenantId: req.user.tenantId, expenseId: created.id, ...payment, paidAt: created.expenseDate || new Date(), recordedById: req.user.userId, idempotencyKey: `initial-${created.id}-${index}` } }));
+      }
+      if (isTravel) {
+        const costCentreCode = parsedTmcTripId ? `TMC-TRIP-${parsedTmcTripId}` : tripId ? `TRIP-${tripId}` : null;
+        await enqueueTransaction({ prismaClient: tx, tenantId: req.user.tenantId, subBrand: sourceSubBrand, sourceType: sourceType === "TRIP" ? "TRIP_EXPENSE" : "OFFICE_EXPENSE", sourceId: created.id, reference: `EXP-${created.id}`, transactionType: "PURCHASE", partyName: created.title, amount: created.amount, voucherType: "PURCHASE", tripId: tripId || parsedTmcTripId, payload: { expenseId: created.id, title: created.title, category: created.category, amount: Number(created.amount), currency: created.currency || "INR", expenseDate: created.expenseDate, status: created.status, itineraryId: tripId, tmcTripId: parsedTmcTripId, quoteId: parsedQuoteId, costCentreCode, gstRate: created.gstRate } });
+        for (const payment of createdPayments) await enqueueTransaction({ prismaClient: tx, tenantId: req.user.tenantId, subBrand: sourceSubBrand, sourceType: "EXPENSE_PAYMENT", sourceId: payment.id, reference: `EXP-${created.id}-PAY-${payment.id}`, transactionType: "PAYMENT", partyName: created.title, amount: payment.amount, voucherType: "PAYMENT", tripId: tripId || parsedTmcTripId, payload: { expenseId: created.id, category: created.category, paymentMode: payment.method, gstRate: created.gstRate, quoteId: parsedQuoteId, tmcTripId: parsedTmcTripId, costCentreCode } });
+      }
+      return created;
+    };
+    const expense = isTravel ? await prisma.$transaction(createExpense) : await createExpense(prisma);
 
-    try {
+    if (!isTravel) try {
       await enqueueTransaction({
         tenantId: req.user.tenantId,
-        sourceType: tripId ? "TRIP_EXPENSE" : "OFFICE_EXPENSE",
+        ...(isTravel && { subBrand: sourceSubBrand }),
+        sourceType: sourceType === "TRIP" ? "TRIP_EXPENSE" : "OFFICE_EXPENSE",
         sourceId: expense.id,
         reference: `EXP-${expense.id}`,
-        transactionType: "PAYMENT",
+        transactionType: isTravel ? "PURCHASE" : "PAYMENT",
         partyName: expense.title,
         amount: expense.amount,
-        voucherType: "PAYMENT",
-        tripId,
+        voucherType: isTravel ? "PURCHASE" : "PAYMENT",
+        tripId: tripId || parsedTmcTripId,
         payload: {
           expenseId: expense.id,
           title: expense.title,
@@ -503,24 +679,28 @@ router.post("/", async (req, res) => {
           expenseDate: expense.expenseDate,
           status: expense.status,
           itineraryId: tripId,
+          tmcTripId: parsedTmcTripId,
+          quoteId: parsedQuoteId,
+          costCentreCode: parsedTmcTripId ? `TMC-TRIP-${parsedTmcTripId}` : tripId ? `TRIP-${tripId}` : null,
+          gstRate: expense.gstRate,
         },
       });
     } catch (queueError) {
       console.warn("[expenses.post] Tally queue preparation failed:", queueError.message);
     }
 
-    // Emit event for notification engine when expense is created
-    const submitterName = expense.user?.name || "Employee";
-    console.log('[expenses.post] Emitting expense.created event:', { submitterName, amount: expense.amount, title: expense.title });
-    eventBus.emitEvent("expense.created", {
-      expenseId: expense.id,
-      submitterId: expense.userId,
-      submitterName,
-      amount: expense.amount,
-      title: expense.title
-    }, req.user.tenantId);
+    if (!isTravel || expense.status === "Pending") {
+      const submitterName = expense.user?.name || "Employee";
+      eventBus.emitEvent("expense.created", {
+        expenseId: expense.id,
+        submitterId: expense.userId,
+        submitterName,
+        amount: expense.amount,
+        title: expense.title
+      }, req.user.tenantId);
+    }
 
-    res.status(201).json(expense);
+    res.status(201).json(isTravel ? summarize(expense) : expense);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Failed to create Expense" });
@@ -537,6 +717,9 @@ router.put("/:id", async (req, res) => {
     if (!existing) return res.status(404).json({ error: "Expense not found" });
 
     const { title, amount, category, status, description, notes, expenseDate, contactId, receiptUrl, billingNumber, referenceNumber, billDate, gstRate, includeGstInPdf } = req.body;
+    if (req.user.vertical === "travel" && ["Approved", "Reimbursed"].includes(existing.status) && Object.keys(req.body).some(key => key !== "status")) return res.status(403).json({ error: "Approved expense details are locked", code: "EXPENSE_LOCKED" });
+    if (req.user.vertical === "travel" && status !== undefined && !(["ADMIN", "MANAGER"].includes(req.user.role) && existing.status === "Approved" && status === "Reimbursed")) return res.status(403).json({ error: "Use the approval workflow to change expense status", code: "FORBIDDEN" });
+    if (req.user.vertical === "travel" && amount !== undefined && cents(amount) < cents(summarize(existing).paidAmount)) return res.status(400).json({ error: "Amount cannot be below paid amount", code: "INVALID_AMOUNT" });
 
     const data = {};
     if (title !== undefined) data.title = title;
@@ -563,7 +746,7 @@ router.put("/:id", async (req, res) => {
     });
 
     try {
-      await enqueueTransaction({
+      if (req.user.vertical !== "travel") await enqueueTransaction({
         tenantId: req.user.tenantId,
         sourceType: "OFFICE_EXPENSE",
         sourceId: expense.id,
@@ -596,6 +779,7 @@ router.delete("/:id", async (req, res) => {
 
     const existing = await prisma.expense.findFirst({ where: { id, tenantId: req.user.tenantId } });
     if (!existing) return res.status(404).json({ error: "Expense not found" });
+    if (req.user.vertical === "travel" && (existing.status === "Approved" || existing.status === "Reimbursed" || summarize(existing).paidAmount > 0)) return res.status(403).json({ error: "Approved or paid expenses cannot be deleted", code: "EXPENSE_LOCKED" });
 
     const deletedExpense = await prisma.expense.delete({ where: { id: existing.id } });
     if (req.user.vertical === "generic") {

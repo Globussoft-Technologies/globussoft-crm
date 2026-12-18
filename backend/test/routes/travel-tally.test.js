@@ -101,6 +101,47 @@ test('TMC ledger isolates supplier payables by purchase-order trip and exposes t
   }));
 });
 
+test('TMC trip expenses expose creation time for pending voucher detection', async () => {
+  const createdAt = new Date('2026-12-18T10:00:00.000Z');
+  for (const name of ['travelInvoice', 'expense', 'commissionData']) {
+    prisma[name] = { ...(prisma[name] || {}), findMany: vi.fn().mockResolvedValue([]) };
+  }
+  prisma.travelInvoice.findMany.mockResolvedValue([]);
+  prisma.expense.findMany.mockResolvedValue([{
+    id: 16, title: 'Trip bus', amount: 10000, category: 'Trip Expenses', status: 'Approved',
+    notes: JSON.stringify({ expenseType: 'TRIP', subBrand: 'tmc', tmcTripId: 13 }),
+    expenseDate: new Date('2026-12-01T00:00:00.000Z'), createdAt, payments: [],
+  }]);
+  prisma.travelSupplierPayable.findMany.mockResolvedValue([]);
+
+  const response = await request(makeApp()).get('/api/travel/tally/ledger?subBrand=tmc&itineraryId=tmc-13').set(auth());
+
+  expect(response.status).toBe(200);
+  expect(response.body.payableDetails).toEqual([expect.objectContaining({
+    reference: 'EXP-16', tripId: 13, createdAt: createdAt.toISOString(),
+  })]);
+});
+
+test('Tally ledger exposes quote creation times for cross-type trip ordering', async () => {
+  const createdAt = new Date('2026-12-03T00:00:00.000Z');
+  for (const name of ['travelInvoice', 'expense', 'commissionData']) {
+    prisma[name] = { ...(prisma[name] || {}), findMany: vi.fn().mockResolvedValue([]) };
+  }
+  prisma.travelSupplierPayable.findMany.mockResolvedValue([{
+    id: 27, notes: 'QUOTE_ID:7', amount: 1000, status: 'pending', createdAt: new Date('2026-12-05T00:00:00.000Z'),
+    supplier: { name: 'Hotel', subBrand: 'travelstall' }, purchaseOrder: null,
+  }]);
+  prisma.travelQuote.findMany.mockResolvedValue([{ id: 7, createdAt, lines: [] }]);
+
+  const response = await request(makeApp()).get('/api/travel/tally/ledger?subBrand=all').set(auth());
+
+  expect(response.status).toBe(200);
+  expect(response.body.quoteCreatedAtById).toEqual({ 7: createdAt.toISOString() });
+  expect(prisma.travelQuote.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    select: expect.objectContaining({ createdAt: true }),
+  }));
+});
+
 beforeEach(() => {
   prisma.tenant.findUnique.mockReset().mockResolvedValue({
     id: 1,

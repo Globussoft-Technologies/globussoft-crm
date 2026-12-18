@@ -132,6 +132,18 @@ function voucherCostCentreNames(xml) {
     .filter(Boolean));
 }
 
+function normalizedCostCentreName(value) {
+  return String(value || "")
+    .replace(/^Paid\s*-\s*/i, "")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/[‐‑‒–—−]/g, "-")
+    .replace(/\s*-\s*/g, " - ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 function voucherCount(xml) {
   return [...String(xml || "").matchAll(/<VOUCHER\b[^>]*>/gi)].length;
 }
@@ -344,10 +356,22 @@ async function updateCostCentreSyncStatus(tenantId, mastersXml, syncStatus) {
 }
 
 async function updateCostCentreVoucherSyncStatus(tenantId, vouchersXml, voucherSyncStatus, lastVoucherSyncAt = undefined) {
-  const codes = [...voucherCostCentreNames(vouchersXml)];
-  if (!codes.length || !prisma.travelTallyCostCentre?.updateMany) return;
+  const names = [...voucherCostCentreNames(vouchersXml)];
+  if (!names.length || !prisma.travelTallyCostCentre?.findMany || !prisma.travelTallyCostCentre?.updateMany) return;
+  const centres = await prisma.travelTallyCostCentre.findMany({
+    where: { tenantId },
+    select: { id: true, code: true, name: true },
+  });
+  const ids = new Set();
+  for (const name of names) {
+    const normalized = normalizedCostCentreName(name);
+    const matches = centres.filter((centre) =>
+      normalizedCostCentreName(centre.code) === normalized || normalizedCostCentreName(centre.name) === normalized);
+    if (matches.length === 1) ids.add(matches[0].id);
+  }
+  if (!ids.size) return;
   await prisma.travelTallyCostCentre.updateMany({
-    where: { tenantId, code: { in: codes } },
+    where: { tenantId, id: { in: [...ids] } },
     data: {
       voucherSyncStatus,
       ...(lastVoucherSyncAt ? { lastVoucherSyncAt } : {}),

@@ -14123,6 +14123,39 @@ body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__due {
   transition: none !important;
 }
 
+.expense-create-modal__header {
+  flex: 0 0 auto;
+  padding: 1.25rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--modal-bg, var(--bg-color));
+}
+
+.expense-create-modal__form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.expense-create-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1rem 1.5rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.expense-create-modal__footer {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 1rem 1.5rem 1.25rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg, var(--bg-color));
+}
+
 .expense-create-backdrop--generic {
   align-items: center !important;
   overflow: hidden !important;
@@ -14186,6 +14219,449 @@ body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__due {
   padding: 1rem 1.5rem 1.25rem;
   border-top: 1px solid var(--border-color);
   background: var(--modal-bg, var(--bg-color));
+}
+
+@media (max-width: 600px) {
+  .expense-payment-method-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .expense-create-modal__header,
+  .expense-create-modal__body,
+  .expense-create-modal__footer {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+/* Travel expense bill picker. Scoped here because the Travel page theme file
+ * is not loaded by the main CRM shell. */
+[data-vertical="travel"] .expense-bill-upload {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+[data-vertical="travel"] .expense-bill-upload__control {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0.35rem 0.75rem 0.35rem 0.35rem;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--surface-color);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+
+[data-vertical="travel"] .expense-bill-upload__control:hover,
+[data-vertical="travel"] .expense-bill-upload:focus-within .expense-bill-upload__control {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px var(--accent-glow), var(--shadow-sm);
+}
+
+[data-vertical="travel"] .expense-bill-upload__button {
+  flex: 0 0 auto;
+  padding: 0.58rem 1rem;
+  border-radius: 999px;
+  background: var(--primary-color, var(--accent-color));
+  color: var(--accent-text, #fff);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-vertical="travel"] .expense-bill-upload__filename {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-vertical="travel"] .expense-bill-upload__input {
+  display: none !important;
+}
+
+/* Travel New Expense is intentionally denser than the generic expense
+ * editor. Keep the viewport/scroll behavior above, but use the same compact
+ * control rhythm as the rest of the Travel CRM forms. */
+.expense-create-modal--travel .expense-create-modal__header {
+  margin-bottom: 0 !important;
+  padding: 0.6rem 1.25rem 0.55rem;
+}
+
+.expense-create-modal--travel .expense-create-modal__body {
+  gap: 0.45rem;
+  padding: 0.55rem 1.25rem;
+}
+
+.expense-create-modal--travel .expense-create-modal__body > div > label,
+.expense-create-modal--travel .expense-create-modal__body > label {
+  margin-bottom: 0.25rem !important;
+}
+
+.expense-create-modal--travel .input-field,
+.expense-create-modal--travel select,
+.expense-create-modal--travel input:not([type="file"]) {
+  min-height: 36px !important;
+  height: 36px;
+  padding: 0.4rem 0.7rem !important;
+  box-sizing: border-box;
+}
+
+.expense-create-modal--travel .expense-bill-upload {
+  gap: 0.2rem;
+}
+
+.expense-create-modal--travel .expense-bill-upload__control {
+  min-height: 36px;
+  padding: 0.2rem 0.6rem 0.2rem 0.2rem;
+}
+
+.expense-create-modal--travel .expense-bill-upload__button {
+  padding: 0.38rem 0.7rem;
+}
+
+.expense-create-modal--travel .expense-payment-method-grid {
+  gap: 0.35rem !important;
+}
+
+.expense-create-modal--travel .expense-create-modal__footer {
+  gap: 0.5rem !important;
+  padding: 0.55rem 1.25rem 0.65rem;
+}
+
+.expense-create-modal--travel .expense-create-modal__footer button {
+  min-height: 36px;
+  padding: 0.5rem 0.75rem !important;
+}
+
+[data-vertical="travel"] .expense-record-payment-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  box-sizing: border-box;
+  background: var(--catalogue-modal-backdrop, rgba(15, 23, 42, 0.55));
+  backdrop-filter: blur(4px);
+}
+
+[data-vertical="travel"] .expense-record-payment-modal {
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--modal-bg, var(--bg-color));
+  color: var(--text-primary);
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.25);
+}
+
+[data-vertical="travel"] .expense-record-payment-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 1.15rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+[data-vertical="travel"] .expense-record-payment-header h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
+[data-vertical="travel"] .expense-record-payment-header span {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+[data-vertical="travel"] .expense-record-payment-header strong {
+  color: var(--text-primary);
+}
+
+[data-vertical="travel"] .expense-record-payment-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+[data-vertical="travel"] .expense-record-payment-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.9rem 1.15rem;
+}
+
+[data-vertical="travel"] .expense-record-payment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem 0.85rem;
+}
+
+[data-vertical="travel"] .expense-record-payment-grid label,
+[data-vertical="travel"] .expense-record-payment-proof {
+  display: grid;
+  min-width: 0;
+  gap: 0.3rem;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+[data-vertical="travel"] .expense-record-payment-grid label > span {
+  display: none;
+}
+
+[data-vertical="travel"] .expense-record-payment-grid .input-field {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 0.35rem 0.65rem;
+  box-sizing: border-box;
+  font-size: 0.85rem;
+}
+
+[data-vertical="travel"] .expense-record-payment-proof {
+  margin-top: 0.8rem;
+}
+
+[data-vertical="travel"] .expense-record-payment-proof small {
+  color: var(--text-tertiary, var(--text-secondary));
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+[data-vertical="travel"] .expense-record-payment-proof-control {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0.2rem 0.55rem 0.2rem 0.2rem;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-color);
+  cursor: pointer;
+}
+
+[data-vertical="travel"] .expense-record-payment-proof-control span:first-child {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+  background: var(--subtle-bg-3, var(--subtle-bg));
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+[data-vertical="travel"] .expense-record-payment-proof-control span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+[data-vertical="travel"] .expense-record-payment-proof input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+[data-vertical="travel"] .expense-record-payment-proof:focus-within .expense-record-payment-proof-control {
+  outline: 2px solid var(--primary-color, var(--accent-color));
+  outline-offset: 2px;
+}
+
+[data-vertical="travel"] .expense-record-payment-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  padding: 0.7rem 1.15rem;
+  border-top: 1px solid var(--border-color);
+}
+
+[data-vertical="travel"] .expense-record-payment-footer button,
+[data-vertical="travel"] .expense-record-payment-action {
+  min-height: 36px;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--surface-color);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-vertical="travel"] .expense-record-payment-footer .expense-record-payment-submit,
+[data-vertical="travel"] .expense-record-payment-action {
+  border-color: var(--primary-color, var(--accent-color));
+  background: var(--primary-color, var(--accent-color));
+  color: var(--accent-text, #fff);
+}
+
+[data-vertical="travel"] .expense-record-payment-footer button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+[data-vertical="travel"] .expense-payment-history {
+  display: grid;
+  min-width: 0;
+  gap: 0.45rem;
+}
+
+[data-vertical="travel"] .expense-payment-history__entry {
+  min-width: 0;
+  padding: 0 0 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+[data-vertical="travel"] .expense-payment-history__entry:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+[data-vertical="travel"] .expense-payment-history__entry--cancelled {
+  opacity: 0.7;
+}
+
+[data-vertical="travel"] .expense-payment-history__main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.5rem;
+  min-width: 0;
+}
+
+[data-vertical="travel"] .expense-payment-history__main strong {
+  font-weight: 600;
+}
+
+[data-vertical="travel"] .expense-payment-history__main > span,
+[data-vertical="travel"] .expense-payment-history__meta,
+[data-vertical="travel"] .expense-payment-history__empty {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+[data-vertical="travel"] .expense-payment-history__cancelled {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+}
+
+[data-vertical="travel"] .expense-payment-history__proofs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  min-width: 0;
+  margin-top: 0.3rem;
+}
+
+[data-vertical="travel"] .expense-payment-history__proofs a {
+  display: inline-block;
+  min-width: 0;
+  color: var(--primary-color, var(--accent-color));
+  font-size: 0.8rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+[data-vertical="travel"] .expense-payment-history__upload {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--surface-color);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-vertical="travel"] .expense-payment-history__upload:focus-within {
+  outline: 2px solid var(--primary-color, var(--accent-color));
+  outline-offset: 2px;
+}
+
+[data-vertical="travel"] .expense-payment-history__upload input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+[data-vertical="travel"] .expense-travel-table-filters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  min-width: 0;
+  margin-left: auto;
+}
+
+[data-vertical="travel"] .expense-travel-table-filters__payment {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.45rem;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+[data-vertical="travel"] .expense-travel-table-filters__payment .input-field {
+  width: auto;
+  min-width: 130px;
+  min-height: 36px;
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  [data-vertical="travel"] .expense-record-payment-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .expense-create-modal--travel .expense-create-modal__header,
+  .expense-create-modal--travel .expense-create-modal__body,
+  .expense-create-modal--travel .expense-create-modal__footer {
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+  }
 }
 
 .expense-details-backdrop--generic,

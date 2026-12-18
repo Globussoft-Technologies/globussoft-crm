@@ -226,6 +226,81 @@ describe("TallyExportPreviewPage connector and fallback exports", () => {
     expect(fetchApi).toHaveBeenCalledWith(expect.stringContaining("offset=200"));
   });
 
+  it("keeps page 4 when the trip list reloads after a preview", async () => {
+    routeParams.current = {};
+    searchParamsState.current = new URLSearchParams("page=4&subBrand=travelstall");
+    fetchApi.mockImplementation(async (url) => {
+      if (url.endsWith("/connector/status")) return { configured: true, online: true };
+      if (url.endsWith("/connector/push")) return { success: true, results: [{ stage: "vouchers", tally: { created: 1, altered: 0 } }] };
+      if (url.includes("/itineraries")) return {
+        itineraries: Array.from({ length: 45 }, (_, index) => ({
+          id: index + 1, destination: `Trip ${index + 1}`, subBrand: "travelstall",
+          createdAt: new Date(Date.UTC(2026, 11, 18, 0, 0, -index)).toISOString(),
+        })),
+        total: 45,
+      };
+      if (url.includes("/ledger")) return { customerDetails: [], payableDetails: [] };
+      return {};
+    });
+
+    const view = render(<TallyExportPreviewPage />);
+    expect(await screen.findByRole("button", { name: "Preview Trip 31" })).toBeInTheDocument();
+    expect(screen.getByText("Page 4 of 5")).toBeInTheDocument();
+    expect(searchParamsState.current.get("page")).toBe("4");
+    expect(setSearchParams).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview Trip 31" }));
+    expect(navigate).toHaveBeenCalledWith("/travel/tally/export/31?subBrand=travelstall");
+    view.unmount();
+    routeParams.current = { tripId: "31" };
+    searchParamsState.current = new URLSearchParams("subBrand=travelstall");
+    const preview = render(<TallyExportPreviewPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Push directly to Tally/i }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith(expect.stringContaining("Trip pushed to Tally")));
+    preview.unmount();
+
+    routeParams.current = {};
+    searchParamsState.current = new URLSearchParams("page=4&subBrand=travelstall");
+    render(<TallyExportPreviewPage />);
+    expect(await screen.findByRole("button", { name: "Preview Trip 31" })).toBeInTheDocument();
+    expect(screen.getByText("Page 4 of 5")).toBeInTheDocument();
+    expect(searchParamsState.current.get("page")).toBe("4");
+  });
+
+  it("orders itineraries, TMC trips, and quotes together by record creation time", async () => {
+    routeParams.current = {};
+    fetchApi.mockImplementation(async (url) => {
+      if (url.endsWith("/connector/status")) return { configured: true, online: true };
+      if (url.includes("/itineraries")) return {
+        itineraries: Array.from({ length: 12 }, (_, index) => ({
+          id: index + 1,
+          destination: index === 0 ? "Recent itinerary" : `Older itinerary ${index}`,
+          createdAt: index === 0 ? "2026-12-02T00:00:00.000Z" : "2026-12-01T00:00:00.000Z",
+        })),
+        total: 12,
+      };
+      if (url.includes("/trips")) return {
+        trips: [{ id: 20, destination: "Newest TMC trip", subBrand: "tmc", createdAt: "2026-12-04T00:00:00.000Z" }],
+      };
+      if (url.includes("/ledger")) return {
+        customerDetails: [{ quoteId: 7, tripName: "Quote journey", createdAt: "2026-12-05T00:00:00.000Z" }],
+        payableDetails: [],
+        quoteCreatedAtById: { 7: "2026-12-03T00:00:00.000Z" },
+      };
+      return {};
+    });
+
+    render(<TallyExportPreviewPage />);
+
+    await screen.findByRole("button", { name: "Preview Newest TMC trip" });
+    expect(screen.getAllByRole("button", { name: /^Preview / }).slice(0, 3).map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Preview Newest TMC trip",
+      "Preview Quote journey",
+      "Preview Recent itinerary",
+    ]);
+    expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
+  });
+
   it("loads every cost-centre page before deriving trip sync status", async () => {
     routeParams.current = {};
     fetchApi.mockImplementation(async (url) => {
@@ -268,6 +343,29 @@ describe("TallyExportPreviewPage connector and fallback exports", () => {
     render(<TallyExportPreviewPage />);
 
     expect((await screen.findAllByText("New vouchers pending")).length).toBeGreaterThan(0);
+  });
+
+  it("marks a new TMC expense voucher pending even when its expense date is backdated", async () => {
+    routeParams.current = {};
+    fetchApi.mockImplementation(async (url) => {
+      if (url.endsWith("/connector/status")) return { configured: true, online: true };
+      if (url.includes("/itineraries")) return { itineraries: [] };
+      if (url.includes("/trips")) return { trips: [{ id: 13, tripCode: "goa-2026", destination: "Goa", status: "completed", subBrand: "tmc" }] };
+      if (url.includes("/ledger")) return {
+        customerDetails: [], paymentDetails: [],
+        payableDetails: [{ id: "expense-16", reference: "EXP-16", tripId: 13, isTripExpense: true, amount: 10000,
+          transactionDate: "2026-12-01T00:00:00.000Z", createdAt: "2026-12-18T10:00:00.000Z" }],
+      };
+      if (url.includes("/cost-centres")) return {
+        costCentres: [{ sourceType: "TMC_TRIP", sourceId: 13, syncStatus: "SYNCED", voucherSyncStatus: "SYNCED", lastVoucherSyncAt: "2026-12-18T09:00:00.000Z" }],
+      };
+      return {};
+    });
+
+    render(<TallyExportPreviewPage />);
+
+    expect((await screen.findAllByText("New vouchers pending")).length).toBeGreaterThan(0);
+    expect(screen.getByText("1 new voucher(s) to push")).toBeInTheDocument();
   });
 
   it("shows Failed when the cost centre synced but the latest voucher import failed", async () => {

@@ -2276,6 +2276,8 @@ model Expense {
   title       String
   description String?   @db.Text
   amount      Float
+  paidAmount  Float     @default(0)
+  payments    ExpensePayment[]
   category    String    @default("General") // General, Travel, Software, Office, Marketing, Other
   expenseType String?
   status      String    @default("Pending") // Draft, Pending, Approved, Rejected, Reimbursed
@@ -2307,6 +2309,28 @@ model Expense {
   approvedBy   User? @relation("ExpenseApprover", fields: [approvedById], references: [id], onDelete: SetNull)
 
   @@index([tenantId, status])
+}
+
+model ExpensePayment {
+  id             Int       @id @default(autoincrement())
+  tenantId       Int
+  expenseId      Int
+  expense        Expense   @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  amount         Float
+  method         String    @db.VarChar(32)
+  paidAt         DateTime
+  transactionRef String?   @db.VarChar(120)
+  proofUrl       String?   @db.Text
+  idempotencyKey String    @db.VarChar(80)
+  status         String    @default("ACTIVE") @db.VarChar(20)
+  recordedById   Int?
+  cancelledById  Int?
+  cancelledAt    DateTime?
+  cancelReason   String?   @db.Text
+  createdAt      DateTime  @default(now())
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, expenseId, createdAt])
 }
 
 model ExpenseType {
